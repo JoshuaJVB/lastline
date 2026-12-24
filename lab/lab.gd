@@ -6,7 +6,7 @@ const RANGE := 105.0            # m around the Warrior where bugs think
 const WARRIOR_HP := 260.0       # heavy rounds; a mortar shell does 20, yours kills
 const WARRIOR_SPEED := 5.0
 const RETURN := 30.0            # s before another Warrior comes
-const RUSH := 14.0               # s a rush lasts: all across, plus time to finish it
+const RUSH := 14.0              # s a rush lasts: 9 until the last have started, the rest to finish it
 var patience := 90.0            # longest wait before the next one
 var enough := 1400              # bugs waiting in cover that make him go at once
 
