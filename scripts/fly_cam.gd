@@ -1,5 +1,5 @@
 class_name FlyCam extends Camera3D
-## Two modes. Tactical (default): above the squad, WASD pans, wheel zooms, Q/E turns, C centres on the squad.
+## Two modes. Tactical (default): above the squad, WASD pans, wheel zooms, Q/E turns, C jumps to the squad or the hive's attack.
 ## Free (F): WASD fly, Q/E down/up, Shift fast, hold right mouse to look, wheel changes speed, 1-4 jump to views.
 
 const VIEWS := {
@@ -14,6 +14,7 @@ var trench_z: Callable
 var tactical := false
 var focus := Vector3.ZERO
 var dist := 62.0
+var far_out := 190.0
 var turn := 0.0
 var _looking := false
 var _yaw := 0.0
@@ -43,7 +44,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if tactical:
 		if e is InputEventMouseButton and e.pressed:
 			if e.button_index == MOUSE_BUTTON_WHEEL_UP: dist = maxf(dist / 1.15, 14.0)
-			elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: dist = minf(dist * 1.15, 190.0)
+			elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: dist = minf(dist * 1.15, far_out)
 		return
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_RIGHT:

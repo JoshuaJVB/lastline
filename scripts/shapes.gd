@@ -88,6 +88,30 @@ static func marine_leg() -> ArrayMesh:
 	box(st, Vector3(0, -0.98, -0.08), Vector3(0.46, 0.14, 0.68), Color(0.08, 0.16, 0.45))
 	return st.commit()
 
+## Synapse creatures, facing +Z. Placeholders: tall crested Warrior, floating big-headed Zoanthrope, winged Tyrant.
+static func synapse(kind: int) -> Node3D:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bone := Color(0.62, 0.54, 0.44); var shell := Color(0.26, 0.05, 0.34); var glow := Color(1, 1, 1)
+	var k: float = [1.7, 1.5, 2.7][kind]
+	if kind == 1:
+		_octa(st, Vector3(0, 1.9, 0.3) * k, Vector3(0.75, 0.62, 1.1) * k, 0.15, shell); _octa(st, Vector3(0, 0.9, -0.3) * k, Vector3(0.35, 0.95, 0.4) * k, 0.3, bone)
+		_tri(st, Vector3(-0.25, 0.4, -0.4) * k, Vector3(0.25, 0.4, -0.4) * k, Vector3(0, -0.9, -1.3) * k, bone)
+	else:
+		_octa(st, Vector3(0, 1.75, 0) * k, Vector3(0.55, 0.75, 0.5) * k, 0.35, shell); _octa(st, Vector3(0, 2.6, 0.45) * k, Vector3(0.26, 0.28, 0.6) * k, 0.1, bone)
+		_octa(st, Vector3(0, 3.0, -0.05) * k, Vector3(0.38, 0.2, 0.7) * k, 0.5, shell)
+		for s: float in [-1.0, 1.0]:
+			_octa(st, Vector3(0.35 * s, 0.65, 0) * k, Vector3(0.18, 0.72, 0.25) * k, -0.1, bone)
+			_tri(st, Vector3(0.45 * s, 2.2, 0.1) * k, Vector3(0.95 * s, 2.9, 0.5) * k, Vector3(0.7 * s, 1.2, 1.9) * k, bone)
+			_tri(st, Vector3(0.45 * s, 1.8, 0.1) * k, Vector3(0.9 * s, 1.6, 0.6) * k, Vector3(0.45 * s, 0.9, 1.4) * k, bone)
+			if kind == 2: _tri(st, Vector3(0.2 * s, 2.3, -0.3) * k, Vector3(1.8 * s, 3.7, -0.9) * k, Vector3(1.6 * s, 1.5, -1.0) * k, shell)
+		_tri(st, Vector3(-0.2, 1.2, -0.3) * k, Vector3(0.2, 1.2, -0.3) * k, Vector3(0, 0.3, -2.0) * k, shell)
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit()
+	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.roughness = 0.5
+	m.emission_enabled = true; m.emission = Color(0.45, 0.12, 0.7); m.emission_energy_multiplier = 0.5; mi.material_override = m
+	var n := Node3D.new(); n.add_child(mi)
+	var l := OmniLight3D.new(); l.light_color = Color(0.7, 0.3, 1.0); l.omni_range = 16.0; l.light_energy = 5.0; l.position.y = 7.0; l.shadow_enabled = false; n.add_child(l)
+	return n
+
 static func quad(x0: float, y0: float) -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for v in [Vector3(x0, y0, 0), Vector3(1, y0, 0), Vector3(1, 1, 0), Vector3(x0, y0, 0), Vector3(1, 1, 0), Vector3(x0, 1, 0)]:

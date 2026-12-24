@@ -15,7 +15,7 @@ func _ready() -> void:
 	m = get_parent(); var c: FlyCam = m.cam
 	await get_tree().create_timer(1.0).timeout
 	if after_restart:
-		ck("R restarts the war", m.war.clock < 3.0 and m.tide.alive > 100000 and m.war.line_men(0) > 950, [m.war.clock, m.tide.alive])
+		ck("R restarts the war", m.war.clock < 3.0 and m.tide.alive > 60000 and m.war.line_men(0) > 950, [m.war.clock, m.tide.alive])
 		get_tree().quit(); return
 	for d in [[KEY_W, "W"], [KEY_S, "S"], [KEY_A, "A"], [KEY_D, "D"], [KEY_Q, "Q"], [KEY_E, "E"]]:
 		c.go(KEY_1); var p := c.position; await key(d[0], 0.25)

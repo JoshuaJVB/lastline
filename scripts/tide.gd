@@ -30,6 +30,14 @@ var harm := PackedFloat32Array()         # total damage done to each marine so f
 var hurt := 0.8                          # health a small one's blow takes (a big one takes 8 times that)
 var hunters := PackedInt32Array()
 
+# The hive: 3 vec4 per synapse creature (see Nodes in tide.glsl); null = the old leaderless tide.
+var hive: Hive
+var nodes := PackedVector4Array()
+var led := PackedInt32Array()             # bugs following each creature
+var linked := 0
+var shocked := 0
+var feral := 0
+
 var _rd: RenderingDevice
 var _buf: Array[RID] = []
 var _pipe: RID
@@ -43,6 +51,7 @@ var _field: Field
 func setup(field: Field, count: int) -> void:
 	_field = field; n = count; ready_count = int(n * (1.0 - prefill))
 	marines.resize(16); contact.resize(8); tpos.resize(8); harm.resize(8); hunters.resize(8)
+	nodes.resize(48); led.resize(32)
 	coarse.resize(CW * CH); fire.resize(CW * CH)
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
 	mm.mesh = Shapes.xeno(); mm.instance_count = n
@@ -59,10 +68,10 @@ func _init_gpu() -> void:
 	var phi := PackedFloat32Array(); phi.resize(cells)
 	for k in cells: phi[k] = float(Field.GH - k / Field.GW)
 	var far := PackedFloat32Array(); far.resize(cells); far.fill(1e5)
-	_buf = [_mk(n * 48), RenderingServer.multimesh_get_buffer_rd_rid(multimesh.get_rid()), _mk(cells * 4),
+	_buf = [_mk(n * 64), RenderingServer.multimesh_get_buffer_rd_rid(multimesh.get_rid()), _mk(cells * 4),
 		_mk(cells * 4, phi.to_byte_array()), _mk(cells * 4, _field.flags.to_byte_array()), _mk(CW * CH * 4),
 		_mk(CW * CH * 4), _mk(_field.height.size() * 4, _field.height.to_byte_array()), _mk(64 * 16), _mk(32),
-		_mk(256), _mk(416), _mk(16 * 32), _mk(16 * 48), _mk(64 * 16), _mk(cells * 4), _mk(n * 4), _mk(cells * 4, far.to_byte_array())]
+		_mk(256), _mk(416), _mk(16 * 32), _mk(16 * 48), _mk(64 * 16), _mk(cells * 4), _mk(n * 4), _mk(cells * 4, far.to_byte_array()), _mk(48 * 16), _mk(144)]
 	var us: Array[RDUniform] = []
 	for i in _buf.size():
 		var u := RDUniform.new(); u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER; u.binding = i; u.add_id(_buf[i]); us.append(u)
@@ -88,6 +97,7 @@ func _step_gpu(dt: float) -> void:
 		_rd.buffer_update(_buf[8], 0, b.size(), b)
 	var cells := Field.GW * Field.GH
 	_rd.buffer_update(_buf[10], 0, 256, marines.to_byte_array())
+	_rd.buffer_update(_buf[18], 0, 768, nodes.to_byte_array())
 	var ns := mini(shots.size() / 2, 16); var ni := mini(impacts.size(), 64); var passes := []
 	if ns > 0:
 		var sb := shots.slice(0, ns * 2).to_byte_array(); _rd.buffer_update(_buf[12], 0, sb.size(), sb)
@@ -98,15 +108,17 @@ func _step_gpu(dt: float) -> void:
 		passes.append([7, 64])
 	passes += [[0, cells], [1, n]]
 	for i in PHI_PASSES: passes.append([2, cells])
-	for i in 8: passes.append([9, cells])
+	if hive == null:                        # only the squad needs these
+		for i in 8: passes.append([9, cells])
 	passes.append([3, n]); passes.append([8, 8])
 	_dispatch(passes, dt)
 	blasts.clear()
 	shots = shots.slice(ns * 2); impacts = impacts.slice(ni)
 	if ns > 0: _rd.buffer_get_data_async(_buf[13], _on_shots.bind(ns))
-	_rd.buffer_get_data_async(_buf[11], _on_squad)
+	if hive == null: _rd.buffer_get_data_async(_buf[11], _on_squad)
 	if _pending == 0:
-		_pending = 2
+		_pending = 3
+		_rd.buffer_get_data_async(_buf[19], _on_nodes)
 		_rd.buffer_get_data_async(_buf[5], _on_coarse)
 		_rd.buffer_get_data_async(_buf[9], _on_stats)
 
@@ -126,6 +138,9 @@ func _on_squad(d: PackedByteArray) -> void:
 func _on_coarse(d: PackedByteArray) -> void:
 	coarse = d.to_int32_array(); _pending -= 1
 
+func _on_nodes(d: PackedByteArray) -> void:
+	var s := d.to_int32_array(); led = s.slice(0, 32); linked = s[32]; shocked = s[33]; feral = s[34]; _pending -= 1
+
 func _on_stats(d: PackedByteArray) -> void:
 	var s := d.to_int32_array(); alive = s[0]; ready_count = s[1]; killed = s[2]; leaked = s[3]; corpses = s[4]; bolt_kills = s[5]; bolt_waste = s[6]; _pending -= 1
 
@@ -137,7 +152,7 @@ func _dispatch(passes: Array, dt: float) -> void:
 		var pc := PackedByteArray(); pc.resize(48)
 		pc.encode_float(0, dt); pc.encode_float(4, time); pc.encode_u32(8, p[0]); pc.encode_u32(12, n)
 		pc.encode_float(16, spawn_p); pc.encode_u32(20, mini(blasts.size(), 64)); pc.encode_u32(24, _frame); pc.encode_float(28, prefill)
-		pc.encode_u32(32, mini(shots.size() / 2, 16)); pc.encode_u32(36, mini(impacts.size(), 64)); pc.encode_float(40, hurt)
+		pc.encode_u32(32, mini(shots.size() / 2, 16)); pc.encode_u32(36, mini(impacts.size(), 64)); pc.encode_float(40, hurt); pc.encode_u32(44, 1 if hive else 0)
 		_rd.compute_list_set_push_constant(cl, pc, 48)
 		_rd.compute_list_dispatch(cl, ceili(p[1] / 64.0), 1, 1)
 		_rd.compute_list_add_barrier(cl)

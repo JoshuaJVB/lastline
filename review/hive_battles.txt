@@ -1,0 +1,7 @@
+240 s battles at x4, 48 sectors held at the start. Same inflow in all (900 bugs/s, 70,000 on the field at the start).
+seed  leaderless (--synapse=0)  led by 8 creatures   each attack's creatures killed while massing (real clicks)
+3     0 lost                    3 lost, 2 attacks    3 lost (31,600 bugs let loose at once at 1:48, sectors fell 2:28-2:48)
+8     0 lost                    7 lost, 2 attacks    0 lost
+Before the NaN fix (a few stuck bugs, same rules): seed 40000: 0 / 9 / 0, seed 7: 0 / 6 / not run.
+Bugs of one killed creature (tests/breaks.gd, 3 runs): all in shock at 0.4 s, all out of it at 6 s, then 7 m/s, 0.97 along the old heading.
+Bench alone, 1280x720, ~70,000 alive of 200,000 slots: median 6.7-8.1 ms, max 9.7 ms.

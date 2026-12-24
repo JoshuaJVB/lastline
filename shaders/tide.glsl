@@ -3,7 +3,7 @@
 // The tide. Every number here is ours (first guesses, to be tuned by eye), except where noted.
 layout(local_size_x = 64) in;
 
-struct Agent { vec4 p; vec4 v; vec4 m; }; // p: xyz,state | v: xyz,timer | m: seed,type,yaw,phase
+struct Agent { vec4 p; vec4 v; vec4 m; vec4 h; }; // p: xyz,state | v: xyz,timer | m: seed,type,yaw,phase | h: synapse creature (-1 none), shock left (s), heading x,z
 layout(set=0,binding=0,std430) buffer A { Agent a[]; };
 layout(set=0,binding=1,std430) buffer MM { float mm[]; };
 layout(set=0,binding=2,std430) buffer Fine { uint fine[]; };
@@ -24,7 +24,10 @@ layout(set=0,binding=14,std430) buffer Impacts { vec4 impact[]; };  // agent, di
 layout(set=0,binding=15,std430) buffer Head { uint head[]; };       // per fine cell: first agent
 layout(set=0,binding=16,std430) buffer Next { uint next_[]; };
 layout(set=0,binding=17,std430) buffer Phi2 { float phi2[]; };     // travel cost to the nearest marine
-layout(push_constant,std430) uniform PC { float dt, time; uint mode, n; float spawn_p; uint nblast, frame; float prefill; uint nshot, nimpact; float hurt; uint pad1; } pc;   // hurt: a small one's blow, of a marine's 100
+// The hive (scripts/hive.gd). Per synapse creature: x,z, control radius, alive | order (0 gather, 1 charge the goal, 2 through the gates), goal x,z, room for more | facing x,z, phase, reach of its goal
+layout(set=0,binding=18,std430) buffer Nodes { vec4 node[]; };
+layout(set=0,binding=19,std430) buffer NodeOut { uint led[32]; uint n_linked, n_shock, n_feral, pad_; };
+layout(push_constant,std430) uniform PC { float dt, time; uint mode, n; float spawn_p; uint nblast, frame; float prefill; uint nshot, nimpact; float hurt; uint hive; } pc;   // hurt: a small one's blow, of a marine's 100
 
 const int GW = 450, GH = 360;      // 2 m cells
 const int CW = 113, CH = 90;       // 8 m cells
@@ -37,6 +40,10 @@ const float BIG_BLOW = 8.0;                    // a big one hits this many times
 const float CLIMB = 3.0;           // how hard slopes are for a charging xenos
 const float UPHILL = 0.3;
 const float LOCK = 2.9;            // m: marines this close stand as one wall
+const int NN = 16;                 // synapse creatures at most
+const float SHOCK = 4.0;           // s of confusion when a synapse creature dies (each bug 0.6 to 1.4 of it)
+const float SCATTER = 0.65;        // radians either side of the old heading a bug may charge off in afterwards
+const float LEASH = 1.3;           // control radii a bug may stray before the link breaks
 const float BIG_HP = 30.0;         // bolts to kill a big one; the rest die to one
 const vec2 ORG = vec2(-450.0, -500.0);
 
@@ -65,6 +72,7 @@ void spawn(inout Agent g, float z){
 	float x=0.0;
 	for(int i=0;i<8;i++){ x=(rnd()-0.5)*770.0; if(rnd()<surge(x,pc.time-z*0.05)) break; }
 	g.p=vec4(x,height(vec2(x,z)),z,1.0); g.v=vec4(0,0,6,0); g.m.z=0.0; g.m.y=g.m.y>0.5?1.0:0.0;
+	float ha=(rnd()-0.5)*0.3; g.h=vec4(-1.0,0.0,sin(ha),cos(ha));
 }
 void hide(uint i){ for(uint k=0u;k<16u;k++) mm[i*16u+k]=0.0; mm[i*16u+7u]=-100.0; }
 void put(uint i, vec3 o, mat3 b, vec4 c){
@@ -98,6 +106,14 @@ void bar(inout vec2 np, inout vec4 v, vec2 p, vec2 A, vec2 E, float B){
 	vec2 o=np+nn*sd*(B-now); np=flags[ci(cell(o))]!=1u?o:p;
 	float into=dot(v.xz,nn)*sd; if(into<0.0) v.xz-=nn*sd*into;
 }
+// Around what blocks the way, but never more than 60 degrees off: against a long wall a leaderless bug just jams.
+bool shut(vec2 p){ return flags[ci(cell(p))]==1u; }
+vec2 skirt(vec2 p, vec2 d, float seed){
+	if(!shut(p+d*3.0)&&!shut(p+d*6.0)) return d;
+	float s=seed>0.5?1.0:-1.0;
+	for(int k=1;k<=4;k++){ float a=float((k+1)/2)*0.52*((k&1)==1?s:-s); vec2 e=vec2(d.x*cos(a)-d.y*sin(a),d.x*sin(a)+d.y*cos(a)); if(!shut(p+e*3.0)&&!shut(p+e*6.0)) return e; }
+	return d;
+}
 float hp(Agent g){ return g.m.y>0.5?BIG_HP:1.0; }
 
 void main(){
@@ -106,7 +122,8 @@ void main(){
 		if(i<uint(GW*GH)){ fine[i]=0u; head[i]=NONE; }
 		if(i<uint(CW*CH)) coarse[i]=0u;
 		if(i<8u){ contact[i]=ivec4(0); target[i]=NONE; harm[i].z=0; }
-		if(i==0u){ alive=0u; ready=0u; corpses=0u; }
+		if(i<32u) led[i]=0u;
+		if(i==0u){ alive=0u; ready=0u; corpses=0u; n_linked=0u; n_shock=0u; n_feral=0u; }
 		return;
 	}
 	if(pc.mode==1u){
@@ -184,8 +201,8 @@ void main(){
 	rs=pcg(i*1973u+pc.frame*26699u+7u);
 	Agent g=a[i];
 	if(pc.mode==4u){ // start of battle: the field is already full
-		g.m=vec4(rnd(),(i%700u==0u)?1.0:0.0,0.0,rnd()*6.28); g.v=vec4(0); g.p=vec4(0,-100,0,0);
-		if(rnd()<pc.prefill) spawn(g,mix(-495.0,-70.0,rnd()));
+		g.m=vec4(rnd(),(pc.hive==0u&&i%700u==0u)?1.0:0.0,0.0,rnd()*6.28); g.v=vec4(0); g.p=vec4(0,-100,0,0);
+		if(rnd()<pc.prefill) spawn(g,mix(-495.0,pc.hive>0u?-230.0:-70.0,rnd()));
 		a[i]=g; hide(i); return;
 	}
 	float dt=pc.dt; bool big=g.m.y>0.5;
@@ -211,11 +228,44 @@ void main(){
 		}
 		if(hunt&&(h0<4.0||pd<5.0)) dir=marine[prey*2].xz-p;
 		dir=normalize(dir+vec2(1e-5));
+		float pace=1.0, state=0.0;
+		if(pc.hive>0u){
+			int q=int(g.h.x);
+			if(q>=0){ // linked: still in its grip?
+				vec4 A=node[q*3], F=node[q*3+2];
+				bool dead_=A.w<0.5; if(dead_||distance(p,A.xy)>A.z*LEASH){
+					vec2 was=length(g.v.xz)>2.0&&dot(g.v.xz,F.xy)>0.0?normalize(g.v.xz):F.xy;
+					float s=dead_?(rnd()-0.5)*2.0*SCATTER:0.0;
+					g.h=vec4(-1.0,dead_?SHOCK*(0.6+0.8*rnd()):0.0,was.x*cos(s)-was.y*sin(s),was.x*sin(s)+was.y*cos(s)); q=-1;
+				}
+			} else if(g.h.y<=0.0&&(i+pc.frame)%8u==0u){ // leaderless: is one close enough, with room for another?
+				float nd=1e9; for(int k=0;k<NN;k++){ vec4 A=node[k*3]; if(A.w<0.5||node[k*3+1].w<0.5) continue; float l=distance(p,A.xy); if(l<A.z&&l<nd){ nd=l; q=k; } }
+				g.h.x=float(q);
+			}
+			if(q>=0){
+				atomicAdd(led[q],1u); atomicAdd(n_linked,1u); state=-1.0;
+				vec4 A=node[q*3], O=node[q*3+1], F=node[q*3+2]; vec2 to; float slack;
+				if(O.x<0.5){ // gather: a place of its own in the mass around the creature
+					float th=6.28318*fract(g.m.x*91.7)+pc.time*0.02, R=A.z*0.85*sqrt(fract(g.m.x*517.3))*(0.8+0.2*sin(3.0*th+F.z));
+					to=A.xy+vec2(cos(th),sin(th))*R-p; slack=7.0;
+				} else { to=vec2(O.y+(fract(g.m.x*517.3)-0.5)*F.w,O.z-3.0*fract(g.m.x*91.7))-p; slack=2.0; }
+				float l=length(to);
+				if(O.x<1.5){ dir=l>0.05?skirt(p,to/l,g.m.x):F.xy;   // exactly on its spot there is no direction: normalising it gives NaN
+				  pace=mix(0.12,O.x<0.5?1.25:1.1,smoothstep(0.0,slack,l)); }
+			} else if(g.h.y>0.0){ // shock: stumbling round in circles
+				g.h.y-=dt; atomicAdd(n_shock,1u); state=-2.0;
+				float a=g.m.x*6.28318+pc.time*(g.m.x-0.5)*9.0; dir=vec2(cos(a),sin(a)); pace=0.1+0.45*step(0.4,fract(pc.time*0.8+g.m.x*31.0));
+			} else { // feral: the way it was going, whatever is there
+				atomicAdd(n_feral,1u);
+				if((p.x>388.0&&g.h.z>0.0)||(p.x<-388.0&&g.h.z<0.0)) g.h.z=-g.h.z;
+				dir=skirt(p,g.h.zw,g.m.x);
+			}
+		}
 		float wob=sin(pc.time*(0.5+g.m.x)+g.m.x*90.0)*0.35; dir=normalize(dir+vec2(-dir.y,dir.x)*wob);
 		float here=dens(p);
 		vec2 grad=vec2(dens(p+vec2(1.5,0))-dens(p-vec2(1.5,0)),dens(p+vec2(0,1.5))-dens(p-vec2(0,1.5)));
 		float ahead=dens(p+dir*2.5);
-		float sp=(big?4.2:6.0+2.0*g.m.x)*clamp(1.35-ahead/26.0,0.12,1.0);
+		float sp=pace*(big?4.2:6.0+2.0*g.m.x)*clamp(1.35-ahead/26.0,0.12,1.0);
 		if(f==2u&&!(hunt&&pd<10.0)) sp*=0.12;
 		if(hunt){ // charging a marine uphill costs him his speed
 			sp*=1.15; float up=(height(p+dir*1.2)-height(p))/1.2; sp/=1.0+CLIMB*max(up,0.0);
@@ -296,7 +346,7 @@ void main(){
 		}
 		if(dead){ g.p.w=2.0; g.v=vec4(kick,0); atomicAdd(killed,1u); }
 		else if(np.y>216.0){ g.p.w=0.0; atomicAdd(leaked,1u); a[i]=g; hide(i); return; }
-		vec4 cd=vec4(g.m.w,g.m.x,reach?g.v.y/(big?WINDUP_BIG:WINDUP):0.0,0.0);
+		vec4 cd=vec4(g.m.w,g.m.x,reach?g.v.y/(big?WINDUP_BIG:WINDUP):state,0.0);
 		mat3 B=roty(g.m.z); if(pile>0.4) B=B*rotx(-0.5*fract(g.m.x*37.0));
 		put(i,g.p.xyz,B*mat3(sc,0,0,0,sc,0,0,0,sc),cd);
 	} else {

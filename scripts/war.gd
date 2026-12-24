@@ -18,7 +18,8 @@ var field: Field
 var tide: Tide
 var rng: RandomNumberGenerator
 var clock := 0.0
-var ammo_time := 400.0            # seconds until the guns are nearly dry
+var ammo_time := 0.0              # seconds until the guns are nearly dry; 0 = supplies hold
+var hive: Hive                    # null = the old tide, a fixed inflow
 var held := PackedByteArray()
 var men := PackedInt32Array()
 var wall_hp := PackedFloat32Array()
@@ -108,9 +109,10 @@ func _blast_fx(p: Vector3, size: float, life: float, column := false) -> void:
 	_bl.set_instance_transform(i, Transform3D(Basis(), p))
 	_bl.set_instance_custom_data(i, Color(-500.0 if column else clock, size, rng.randf(), life))
 
-func explode(p: Vector3, r: float) -> void:
+func explode(p: Vector3, r: float, heavy := false) -> void:
 	p.y = field.ground(p.x, p.z)
 	tide.blasts.append(Vector4(p.x, p.y, p.z, r))
+	if hive: hive.blast(p, r, heavy)
 	_blast_fx(p, r * 2.1, rng.randf_range(3.0, 5.0))
 	var best := _lights[0]
 	for l in _lights: if l.light_energy < best.light_energy: best = l
@@ -120,7 +122,7 @@ func step(dt: float) -> void:
 	clock += dt
 	for m in _mats: m.set_shader_parameter("t", clock)
 	for l in _lights: l.light_energy *= exp(-7.0 * dt)
-	var inflow := minf(INFLOW + INFLOW_GROW * clock, INFLOW_MAX)
+	var inflow := hive.inflow(dt) if hive else minf(INFLOW + INFLOW_GROW * clock, INFLOW_MAX)
 	tide.spawn_p = clampf(inflow * dt / maxf(tide.ready_count, 1.0), 0.0, 1.0)
 	_acc += dt * 48.0 * 5.0            # every section thinks 5 times a second, spread over frames
 	var budget := mini(int(_acc), 48); _acc = minf(_acc - budget, 48.0)
@@ -228,7 +230,7 @@ func _artillery(dt: float) -> void:
 		_next_shell = rng.randf_range(0.10, 0.42) * 16.0 / guns
 		var best := -1; var bc := 0
 		for k in 10:
-			var i := rng.randi_range(8, Tide.CW - 9); var j := rng.randi_range(20, 80)
+			var i := rng.randi_range(8, Tide.CW - 9); var j := rng.randi_range(20 if hive == null else 46, 80)
 			var x := i * 8.0 - 446.0; var z := j * 8.0 - 496.0; var c := tide.coarse[j * Tide.CW + i]
 			if c > bc and not _friendly(x, z): bc = c; best = j * Tide.CW + i
 		if best >= 0:
@@ -244,8 +246,8 @@ func _friendly(x: float, z: float) -> bool:
 				if s + d >= 0 and s + d < S and held[l * S + s + d]: return true
 	return z > 185.0
 
-## Supplies run down, so the defence is doomed however well it stands.
 func ammo() -> float:
+	if ammo_time <= 0.0: return 1.0
 	return clampf(1.0 - clock / ammo_time, 0.12, 1.0)
 
 func line_men(l: int) -> int:
