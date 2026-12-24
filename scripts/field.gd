@@ -15,7 +15,9 @@ const WALL_H := 7.0
 
 var height := PackedFloat32Array()
 var flags := PackedInt32Array()
+var nav := AStarGrid2D.new()   # the squad walks on the same 2 m cells the tide does
 var mats: Dictionary = {}
+var arches: Array = []         # the beam over each gate; hidden while commanding under it
 var walls: Array = []          # per sector: Array of MeshInstance3D
 var _seg_cells: Array = []     # per section: PackedInt32Array
 
@@ -110,8 +112,45 @@ func _flags() -> void:
 				_seg_cells[32 + sec].append(k)
 				flags[k] = 2 if gate else 1
 
+	for s in 32:              # bunkers are solid
+		var bx := -400.0 + (s % SECTORS + 0.5) * 50.0; var bz := line_z(s / SECTORS, bx) + 5.5
+		for j in range(int((bz + 497.0) / 2.0), int((bz + 503.0) / 2.0) + 1):
+			for i in range(int((bx + 445.0) / 2.0), int((bx + 455.0) / 2.0) + 1):
+				if absf(i * 2.0 - 449.0 - bx) < 5.0 and absf(j * 2.0 - 499.0 - bz) < 3.0 and flags[j * GW + i] == 0: flags[j * GW + i] = 1
+	nav.region = Rect2i(0, 0, GW, GH); nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES; nav.update()
+	for k in GW * GH:
+		if flags[k] == 1: nav.set_point_solid(Vector2i(k % GW, k / GW))
+
 func open_section(id: int) -> void:
-	for k in _seg_cells[id]: flags[k] = 0
+	for k in _seg_cells[id]: flags[k] = 0; nav.set_point_solid(Vector2i(k % GW, k / GW), false)
+
+func cell_of(p: Vector2) -> Vector2i:
+	return Vector2i(clampi(int((p.x + 450.0) / 2.0), 0, GW - 1), clampi(int((p.y + 500.0) / 2.0), 0, GH - 1))
+
+func blocked(p: Vector2) -> bool:
+	var c := cell_of(p); return flags[c.y * GW + c.x] == 1
+
+func walkable_line(a: Vector2, b: Vector2) -> bool:
+	var n := maxi(int(a.distance_to(b)), 1); var side := (b - a).normalized().orthogonal() * 0.9
+	for i in range(1, n + 1):
+		var p := a.lerp(b, float(i) / n)
+		if blocked(p) or blocked(p + side) or blocked(p - side): return false
+	return true
+
+func open_spot(p: Vector2) -> Vector2:
+	if not blocked(p): return p
+	for r in range(1, 30):
+		for a in 16:
+			var q := p + Vector2.from_angle(a * TAU / 16.0) * r
+			if not blocked(q): return q
+	return p
+
+func route(a: Vector2, b: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if walkable_line(a, b): out.append(b); return out
+	for id in nav.get_id_path(cell_of(a), cell_of(b), true): out.append(Vector2(id) * 2.0 + Vector2(-449, -499))
+	if not out.is_empty(): out[-1] = b
+	return out
 
 func _box(pos: Vector3, size: Vector3, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = size; mi.mesh = b; mi.material_override = m
@@ -142,8 +181,7 @@ func _forts(rng: RandomNumberGenerator) -> void:
 		for sg: float in [-1.0, 1.0]:
 			_box(Vector3(g + sg * (GATE_HALF + 3.0), 7.0, LINE_Z[2]), Vector3(6, 18, 8), stone)
 			_box(Vector3(g + sg * (GATE_HALF + 3.0), 16.6, LINE_Z[2]), Vector3(7, 1.2, 9), dark)
-		_box(Vector3(g, 13.0, LINE_Z[2]), Vector3(14, 3, 5), stone)
-		_box(Vector3(g, 13.2, LINE_Z[2] - 2.8), Vector3(5, 2.2, 0.4), brass)
+		arches.append([g, _box(Vector3(g, 13.0, LINE_Z[2]), Vector3(14, 3, 5), stone), _box(Vector3(g, 13.2, LINE_Z[2] - 2.8), Vector3(5, 2.2, 0.4), brass)])
 	for l in 2:
 		for s in SECTORS:          # a gun bunker in every sector
 			var bx := -400.0 + (s + 0.5) * 50.0; var bz := line_z(l, bx) + 5.5; var y := ground(bx, bz)

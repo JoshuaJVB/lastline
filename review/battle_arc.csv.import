@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://b1usas42hxy3f"
+
+[deps]
+
+files=["res://review/battle_arc.alive.translation", "res://review/battle_arc.ready.translation", "res://review/battle_arc.corpses.translation", "res://review/battle_arc.killed.translation", "res://review/battle_arc.leaked.translation", "res://review/battle_arc.h1.translation", "res://review/battle_arc.h2.translation", "res://review/battle_arc.h3.translation", "res://review/battle_arc.m1.translation", "res://review/battle_arc.m2.translation", "res://review/battle_arc.m3.translation", "res://review/battle_arc.ms.translation", "res://review/battle_arc.ms.translation", "res://review/battle_arc.gpu.translation", "res://review/battle_arc.cpu.translation"]
+
+source_file="res://review/battle_arc.csv"
+dest_files=["res://review/battle_arc.alive.translation", "res://review/battle_arc.ready.translation", "res://review/battle_arc.corpses.translation", "res://review/battle_arc.killed.translation", "res://review/battle_arc.leaked.translation", "res://review/battle_arc.h1.translation", "res://review/battle_arc.h2.translation", "res://review/battle_arc.h3.translation", "res://review/battle_arc.m1.translation", "res://review/battle_arc.m2.translation", "res://review/battle_arc.m3.translation", "res://review/battle_arc.ms.translation", "res://review/battle_arc.ms.translation", "res://review/battle_arc.gpu.translation", "res://review/battle_arc.cpu.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

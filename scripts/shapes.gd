@@ -61,6 +61,33 @@ static func guard() -> ArrayMesh:
 	box(st, Vector3(0.12, 1.36, -0.60), Vector3(0.07, 0.12, 0.95), Color(0.07, 0.07, 0.07, 0.5))
 	return st.commit()
 
+## Space Marine, 2.4 m, facing -Z: huge shoulders, backpack, boltgun. Legs are separate so they can swing.
+static func marine_body() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var blue := Color(0.13, 0.30, 0.82); var dark := Color(0.08, 0.16, 0.45); var gold := Color(0.85, 0.62, 0.18); var gun := Color(0.06, 0.06, 0.07)
+	box(st, Vector3(0, 1.62, 0), Vector3(0.92, 0.72, 0.62), blue)
+	box(st, Vector3(0, 1.66, -0.33), Vector3(0.50, 0.18, 0.06), gold)
+	box(st, Vector3(0, 1.17, 0), Vector3(0.66, 0.28, 0.46), dark)
+	box(st, Vector3(0, 2.17, -0.04), Vector3(0.34, 0.38, 0.40), blue)
+	box(st, Vector3(0, 2.20, -0.26), Vector3(0.26, 0.07, 0.05), Color(1.0, 0.15, 0.08))
+	box(st, Vector3(0, 1.80, 0.46), Vector3(0.78, 0.70, 0.36), dark)
+	for s: float in [-1.0, 1.0]:
+		box(st, Vector3(0.66 * s, 1.93, 0), Vector3(0.52, 0.46, 0.68), blue)
+		box(st, Vector3(0.66 * s, 1.68, 0), Vector3(0.56, 0.08, 0.72), gold)
+		box(st, Vector3(0.34 * s, 2.12, 0.50), Vector3(0.24, 0.24, 0.30), dark)
+	box(st, Vector3(0.62, 1.48, -0.30), Vector3(0.26, 0.28, 0.66), blue)
+	box(st, Vector3(-0.30, 1.48, -0.55), Vector3(0.70, 0.24, 0.26), blue)
+	box(st, Vector3(0.38, 1.60, -0.78), Vector3(0.18, 0.32, 1.05), gun)
+	box(st, Vector3(0.38, 1.38, -0.72), Vector3(0.13, 0.30, 0.20), gun)
+	return st.commit()
+
+static func marine_leg() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	box(st, Vector3(0, -0.28, 0), Vector3(0.38, 0.55, 0.44), Color(0.13, 0.30, 0.82))
+	box(st, Vector3(0, -0.74, 0), Vector3(0.44, 0.50, 0.50), Color(0.13, 0.30, 0.82))
+	box(st, Vector3(0, -0.98, -0.08), Vector3(0.46, 0.14, 0.68), Color(0.08, 0.16, 0.45))
+	return st.commit()
+
 static func quad(x0: float, y0: float) -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for v in [Vector3(x0, y0, 0), Vector3(1, y0, 0), Vector3(1, 1, 0), Vector3(x0, y0, 0), Vector3(1, 1, 0), Vector3(x0, 1, 0)]:

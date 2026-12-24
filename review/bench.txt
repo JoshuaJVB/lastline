@@ -7,3 +7,11 @@ BENCH n=200000 view=4 alive=178232 corpses=21768 median=6.86ms p95=7.38ms size=(
 BENCH n=400000 view=1 alive=382580 corpses=11843 median=11.25ms p95=11.86ms size=(1600.0, 900.0)
 BENCH n=400000 view=2 alive=379109 corpses=19714 median=13.35ms p95=13.97ms size=(1600.0, 900.0)
 BENCH n=400000 view=4 alive=369168 corpses=30832 median=12.80ms p95=13.41ms size=(1600.0, 900.0)
+Step 2 basics, 200k, squad in the battle:
+BENCH n=200000 view=1 alive=192408 corpses=7592 median=6.64ms p95=7.73ms max=8.7ms squad_kills=0 size=(1600.0, 900.0)
+BENCH n=200000 view=2 alive=186882 corpses=13118 median=7.79ms p95=8.60ms max=9.6ms squad_kills=0 size=(1600.0, 900.0)
+BENCH n=200000 view=4 alive=178869 corpses=21131 median=7.35ms p95=8.43ms max=9.4ms squad_kills=0 size=(1600.0, 900.0)
+BENCH n=200000 view=0 alive=169002 corpses=30998 median=7.45ms p95=8.26ms max=9.0ms squad_kills=122 size=(1600.0, 900.0)
+LAND n=150 median=0.47 p95=1.50 max=1.67 m from the xenos hit
+OVERLAP within 25 m: 0 of 985 xenos are more than 40% inside another
+OVERLAP 60-72 m away: 272 of 667 xenos are more than 40% inside another
