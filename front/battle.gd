@@ -1,0 +1,207 @@
+class_name Battle extends Node3D
+## The swarm against the Guard on the new ground. Nobody commands it. Numbers are ours.
+
+var inflow := 420.0             # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
+const LEADERS := 4
+const RANGE := 105.0
+const HP := 260.0
+const SPEED := 5.0
+const RETURN := 40.0            # s before a dead one is replaced
+const RUSH := 14.0
+const PATIENCE := 60.0
+var enough := 1300              # bugs in cover that make one go at once
+const TUBE_EVERY := 3.5         # s between shells from one pit
+const SHELL_R := 6.5
+
+var land: Land
+var plan: Defence
+var horde: Horde
+var men: Garrison
+var clock := 0.0
+var steps := 0
+var leaders: Array[Dictionary] = []
+var paused := false
+var rate := 1.0
+var fixed := 0.0
+var rushes := 0
+var news: Array[String] = []
+var over := false
+var _men: MultiMesh
+var _dead: MultiMesh
+var _tr: MultiMesh
+var _bl: MultiMesh
+var _mats: Array[ShaderMaterial] = []
+var _ti := 0
+var _bi := 0
+var _di := 0
+var _shells: Array = []
+var _tubes: Array = []
+var _light: Array[OmniLight3D] = []
+var _guns: Array[Node3D] = []
+var _bars: Array[MeshInstance3D] = []
+var rng := RandomNumberGenerator.new()
+
+func setup(l: Land, p: Defence, seed_: int) -> void:
+	land = l; plan = p; rng.seed = seed_
+	land.nav.region = Rect2i(0, 0, Field.GW, Field.GH); land.nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS; land.nav.update()
+	for k in land.flags.size(): land.flags[k] = land.wood[k]
+	horde = Horde.new(); add_child(horde); horde.setup(land); horde.on_shots = _landed; horde._frame = seed_ * 100003 % 1000000007
+	(horde.material_override as ShaderMaterial).set_shader_parameter("tint", 0.0)
+	horde.prefill = inflow * 20.0 / horde.n
+	_men = _multi(Shapes.guard(), Garrison.MAX, "res://shaders/guard.gdshader"); _dead = _multi(Shapes.guard(), 1200, "res://shaders/guard.gdshader")
+	_tr = _multi(Shapes.quad(0, -1), 1500, "res://shaders/round.gdshader"); _bl = _multi(Shapes.quad(-1, -1), 160, "res://shaders/blast.gdshader")
+	var away := Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -80, 0))
+	for i in 1200: _dead.set_instance_transform(i, away)
+	for i in 1500: _tr.set_instance_custom_data(i, Color(-100, 1, 0, 0))
+	for i in 160: _bl.set_instance_custom_data(i, Color(-1000, 0, 0, 1))
+	for i in 8: var o := OmniLight3D.new(); o.light_color = Color(1.0, 0.55, 0.2); o.omni_range = 30; o.light_energy = 0; add_child(o); _light.append(o)
+	var iron := StandardMaterial3D.new(); iron.albedo_color = Color(0.05, 0.05, 0.055); iron.roughness = 0.4; iron.metallic = 0.6
+	for g in plan.guns:
+		var n := Node3D.new(); n.position = g.pos; add_child(n); _guns.append(n)
+		for b: Array in [[Vector3(0, 0, -1.3), Vector3(0.22, 0.24, 2.4)], [Vector3(0, -0.1, 0.3), Vector3(0.45, 0.5, 0.9)]]:
+			var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = b[1]; mi.mesh = x; mi.material_override = iron; mi.position = b[0]; n.add_child(mi)
+	var bag := StandardMaterial3D.new(); bag.albedo_color = Color(0.30, 0.25, 0.17); bag.roughness = 0.9
+	for i in 11: var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = Vector3(0.9, 1.5, 2.6); mi.mesh = x; mi.material_override = bag; mi.visible = false; add_child(mi); _bars.append(mi)
+	for m in plan.mortars: _tubes.append({"pos": m, "cool": rng.randf_range(2.0, 6.0), "cell": -1, "miss": 0.0})
+	men = Garrison.new(); men.setup(self, land, plan)
+	for q in LEADERS:
+		var b := Shapes.synapse(0); add_child(b); (b.get_child(1) as OmniLight3D).light_energy = 0.0
+		((b.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = 0.08
+		var w := {"q": q, "home": -330.0 + 220.0 * q, "body": b, "wait": 0.0, "fall": 0.0}; _arrive(w); w.pos.y = -190.0; leaders.append(w)
+	_draw_men()
+
+func _multi(mesh: Mesh, count: int, shader: String) -> MultiMesh:
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = mesh; mm.instance_count = count; mm.custom_aabb = AABB(Vector3(-600, -60, -600), Vector3(1200, 330, 1000))
+	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; var m := Shapes.mat(shader); mi.material_override = m; _mats.append(m); add_child(mi); return mm
+
+func _draw_men() -> void:
+	for i in Garrison.MAX:
+		if men.state[i] == Garrison.NONE: _men.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -80, 0))); continue
+		_men.set_instance_transform(i, Transform3D(Basis(Vector3.UP, men.yaw[i]), men.pos[i])); _men.set_instance_custom_data(i, Color(fposmod(i * 0.618, 1.0), float(men.state[i] == Garrison.GO and men.wait[i] <= 0.0), 0, 0))
+	for g in _guns.size(): _guns[g].rotation = Vector3(0, -men.gun_yaw[g], 0) if men.crewed[g] else Vector3(-0.5, -men.gun_yaw[g], 0.25)
+	for b in _bars.size():
+		_bars[b].visible = b < men.blocks.size()
+		if _bars[b].visible: var k: Array = men.blocks[b]; var ln := plan.lines[k[0]]; var h := men.nearest(k[0], Vector2(k[1], plan.z_at(k[0], k[1]))); _bars[b].position = plan.at(ln[h], 0.7)
+
+func corpse(p: Vector3) -> void:
+	var s := rng.randf(); _dead.set_instance_transform(_di, Transform3D(Basis(Vector3.UP, s * TAU) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(p.x, land.ground(p.x, p.z) + 0.25, p.z))); _dead.set_instance_custom_data(_di, Color(s, 0, 0, 1)); _di = (_di + 1) % 1200
+
+func tell(what: String, k: int, l: int) -> void:
+	var line: String = ["front", "second", "last"][l]; var s := "Sector %d " % (k + 1)
+	news.append("%d:%02d  " % [int(clock) / 60, int(clock) % 60] + s + {"back": "falls back to the %s line", "forward": "goes forward to retake the %s line", "taken": "has retaken the %s line", "failed": "fails to retake the %s line", "broken": "is gone: the %s line is broken"}[what] % line)
+	if news.size() > 6: news.pop_front()
+
+func fire(o: Vector3, d: Vector3, far: float, punch: float) -> void:
+	horde.rays.append(Vector4(o.x, o.y, o.z, far)); horde.rays.append(Vector4(d.x, d.y, d.z, punch)); horde.shots.append([o, d, far, punch])
+
+func _landed(sent: Array, dist: Array) -> void:
+	for i in sent.size():
+		var o: Vector3 = sent[i][0]; var d: Vector3 = sent[i][1]; var heavy: bool = sent[i][3] > 0.0; var end: float = dist[i] if dist[i] >= 0.0 else sent[i][2]
+		if heavy: end = minf(end + 3.0, sent[i][2])
+		for w in leaders:
+			if not w.alive: continue
+			var e: Vector3 = w.body.position + Vector3(0, 1.8, 0) - o; var t := e.dot(d)
+			if t > 0.0 and t < end + 1.0 and (e - d * t).length() < 1.6: _hurt(w, 1.0 if heavy else 0.25)
+		_tr.set_instance_transform(_ti, Transform3D(Basis(d * end, Vector3.UP, Vector3.BACK), o)); _tr.set_instance_custom_data(_ti, Color(clock, maxf(end / 260.0, 0.03), 1.0 if heavy else 0.0, 0)); _ti = (_ti + 1) % 1500
+
+func shell(p: Vector3, r: float, delay: float, heavy: bool) -> void: _shells.append([clock + delay, p, r, heavy])
+
+func _explode(p: Vector3, r: float, heavy: bool) -> void:
+	p.y = land.ground(p.x, p.z); horde.blasts.append(Vector4(p.x, p.y, p.z, r))
+	_bl.set_instance_transform(_bi, Transform3D(Basis(), p)); _bl.set_instance_custom_data(_bi, Color(clock, r * 2.1, rng.randf(), rng.randf_range(2.5, 4.0))); _bi = (_bi + 1) % 160
+	var best := _light[0]
+	for l in _light: if l.light_energy < best.light_energy: best = l
+	best.position = p + Vector3(0, 4, 0); best.light_energy = 12.0
+	for w in leaders: if w.alive and Vector2(w.pos.x - p.x, w.pos.y - p.z).length() < r + 1.0: _hurt(w, 999.0 if heavy else 20.0)
+
+# --- the mortars: quick and exact on ground worked out beforehand; anywhere else somebody has to see it, and the first shells fall wide
+
+func _safe(x: float, z: float) -> bool:      # no shells on a trench our men are in, or are on their way to
+	var k := Garrison.sec_of(x); var h := men.held[k]
+	if men.push[k] >= 0.0: h -= 1
+	return z < plan.z_at(mini(h, 2), clampf(x, -439, 439)) - 14.0
+
+func _mortars(dt: float) -> void:
+	for t in _tubes:
+		t.cool -= dt; if t.cool > 0.0: continue
+		t.cool = TUBE_EVERY * rng.randf_range(0.8, 1.2); var best := 7.0; var cell := -1
+		for n in 26:                            # what the men report: crowds in the open, or in a trench they have lost
+			var x := clampf(t.pos.x + rng.randf_range(-230, 230), -436, 436); var k := Garrison.sec_of(x); var z := plan.z_at(mini(men.held[k], 2), x) - rng.randf_range(15, 105)
+			if not _safe(x, z): continue
+			var c := int((z + 500) / 8) * Horde.CW + int((x + 450) / 8); var v: float = horde.coarse[c] * (1.6 if c == t.cell else 1.0)
+			if v > best: best = v; cell = c
+		if cell >= 0:
+			t.miss = maxf(t.miss * 0.45, 1.5) if cell == t.cell else 11.0
+			t.cell = cell; var a := rng.randf() * TAU; shell(Vector3(cell % Horde.CW * 8.0 - 446.0 + cos(a) * t.miss, 0, cell / Horde.CW * 8.0 - 496.0 + sin(a) * t.miss), SHELL_R, 1.6, false); continue
+		t.cell = -1; var near: Array[Vector3] = []
+		for m in plan.marks: if absf(m.x - t.pos.x) < 230.0 and _safe(m.x, m.z): near.append(m)
+		if near.size(): var m: Vector3 = near[rng.randi() % near.size()]; shell(m + Vector3(rng.randf_range(-7, 7), 0, rng.randf_range(-7, 7)), SHELL_R, 1.2, false)
+
+# --- the Warriors: each walks up through ground the guns cannot see, waits in cover with its own bugs, sends them over together
+
+func _arrive(w: Dictionary) -> void:
+	w.merge({"alive": true, "hp": HP, "pos": Vector2(w.home + rng.randf_range(-40, 40), -296.0), "path": PackedVector2Array(), "plan": 0.5, "rush": 0.0, "since": 0.0, "forward": false, "line": -9}, true); w.body.rotation = Vector3.ZERO
+
+func _hurt(w: Dictionary, d: float) -> void:
+	w.hp -= d
+	if w.hp <= 0.0 and w.alive: w.alive = false; w.wait = RETURN; w.fall = 0.0
+
+func hold_z(x: float) -> float: var h := men.held[Garrison.sec_of(x)]; return plan.z_at(h, x) if h < 3 else plan.z_at(2, x) + 60.0
+
+func _walk(w: Dictionary, dt: float) -> void:
+	w.plan -= dt; var h := men.held[Garrison.sec_of(w.pos.x)]
+	if h != w.line and w.rush <= 0.0: w.plan = minf(w.plan, 1.0); w.line = h
+	if w.plan <= 0.0 and not horde.vis.is_empty():
+		w.plan = 45.0; var goal := Vector2(w.home, hold_z(w.home) - 45.0); var best := -1e9
+		for x in range(int(w.home) - 70, int(w.home) + 71, 4):          # deep cover 30..56 m from the men
+			for d in range(30, 57, 4):
+				var z := hold_z(x) - d; var c := land.cell_of(Vector2(x, z)); var hid := 0
+				for b in range(-2, 3): for a in range(-2, 3): hid += int(horde.vis[(c.y + b) * Field.GW + c.x + a] == 0)
+				var v := hid - absf(x - w.pos.x) * 0.08
+				if v > best: best = v; goal = Vector2(x, z)
+		var c0 := land.cell_of(Vector2(minf(w.pos.x, w.home) - 80, minf(w.pos.y, goal.y) - 6)); var c1 := land.cell_of(Vector2(maxf(w.pos.x, w.home) + 80, maxf(w.pos.y, goal.y) + 6))
+		for j in range(c0.y, c1.y + 1): for i in range(c0.x, c1.x + 1): var m := horde.vis[j * Field.GW + i]; land.nav.set_point_weight_scale(Vector2i(i, j), 1.0 + (0.0 if m == 0 else 12.0 * _bits(m)))
+		w.path = land.route_quiet(w.pos, goal)
+	if not w.path.is_empty():
+		w.forward = false; var to: Vector2 = w.path[0] - w.pos
+		if to.length() < 1.0: w.path = w.path.slice(1)
+		else: w.pos += to.normalized() * SPEED * dt; w.body.rotation.y = lerp_angle(w.body.rotation.y, atan2(to.x, to.y), 1.0 - exp(-6.0 * dt))
+	else: w.forward = true; w.body.rotation.y = lerp_angle(w.body.rotation.y, 0.0, 1.0 - exp(-3.0 * dt))
+	w.since += dt; w.rush -= dt; var waiting := horde.waiting(w.q)
+	if w.rush <= 0.0 and w.forward and w.since > 3.0 and (waiting > enough or (w.since > PATIENCE and waiting > enough * 0.4)): w.rush = RUSH; w.since = -RUSH; rushes += 1
+
+func _bits(m: int) -> int:
+	var t := 0
+	while m: t += m & 1; m = (m >> 1) & 0x7fffffff
+	return t
+
+func step(dt: float) -> void:
+	clock += dt; steps += 1
+	for m in _mats: m.set_shader_parameter("t", clock)
+	for l in _light: l.light_energy *= exp(-7.0 * dt)
+	men.step(dt); _mortars(dt)
+	for k in range(_shells.size() - 1, -1, -1):
+		if clock >= _shells[k][0]: _explode(_shells[k][1], _shells[k][2], _shells[k][3]); _shells.remove_at(k)
+	for w in leaders:
+		var g := land.ground(w.pos.x, w.pos.y); horde.nodes[w.q] = Vector4(); horde.going[w.q] = 0.0
+		if w.alive:
+			_walk(w, dt); w.body.position = Vector3(w.pos.x, g, w.pos.y)
+			horde.nodes[w.q] = Vector4(w.pos.x, w.pos.y, RANGE, 1); if w.rush > 0.0: horde.going[w.q] = RUSH - w.rush + 0.01
+		else:
+			w.fall += dt; w.wait -= dt; w.body.rotation.x = -minf(w.fall * 3.0, 1.5); w.body.position.y = g + 0.6
+			if w.wait <= 0.0: _arrive(w)
+	horde.spawn_p = clampf(inflow * dt / maxf(horde.ready_(), 1.0), 0.0, 1.0) if clock > 0.3 else 0.0
+	horde.step(dt)
+	if not over: over = men.held.count(3) == Garrison.SECS; if over: news.append("The front is gone")
+
+func _process(delta: float) -> void:
+	if not paused: for i in int(rate): step(minf(delta, 1.0 / 30.0) if fixed <= 0.0 else fixed)
+	_draw_men()
+
+## Where the worst of it is right now.
+func hottest() -> Vector3:
+	var best := -1.0; var at := Vector3.ZERO
+	for k in Garrison.SECS:
+		var h := mini(men.held[k], 2); var v: float = men.bugs[h][k] + (120.0 if men.push[k] >= 0.0 else 0.0) + (150.0 if clock - men.fell[k] < 15.0 else 0.0); var x := Garrison.mid(k)
+		if v > best: best = v; at = Vector3(x, 0, plan.z_at(h, x) - 6.0)
+	return at

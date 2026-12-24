@@ -1,0 +1,30 @@
+extends Node
+## A whole battle: a line of numbers every 20 s, the officers' log at the end.  --secs=300 --shots=back|forward|taken --nth=1 (four pictures of that event)
+var m: Front
+var next := 0.0
+var secs := 300.0
+var worst := 0.0
+var ms := 0.0
+var frames := 0
+var t0 := 0
+var shooting := false
+func _film(e: Array) -> void:
+	var f := m.fight; var x := Garrison.mid(e[2]); var l: int = maxi(e[3] - 1, 0) if e[1] == "back" else e[3]; m.cam.focus = Vector3(x, 0, (m.plan.z_at(l, x) + m.plan.z_at(mini(l + 1, 2), x)) * 0.5); m.cam.dist = 100.0; m.cam._place(1.0)
+	for k in 4:
+		while f.clock < e[0] + [1.5, 6.0, 12.0, 20.0][k]: await get_tree().process_frame
+		await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_jpg("res://_scratch/%s%d.jpg" % [e[1], k], 0.85)
+	get_tree().quit()
+func _ready() -> void: m = get_parent(); secs = float(m.arg("secs", "300")); t0 = Time.get_ticks_msec()
+func _process(d: float) -> void:
+	var f := m.fight; frames += 1; ms += d; worst = maxf(worst, d)
+	if f.clock >= next:
+		next += 20.0; var h := f.horde; var w := []; for q in 4: w.append("%d/%d" % [h.waiting(q), h.led(q)])
+		print("FIGHT %3d | men %d dead %d | bugs %d killed %d through %d | held %s | cover/led %s rushes %d | %.1f ms worst %.0f" % [f.clock, f.men.count(), f.men.lost_men, h.alive(), h.killed(), h.leaked(), "".join(Array(f.men.held).map(func(x): return str(x))), " ".join(w), f.rushes, 1000.0 * ms / frames, 1000 * worst]); worst = 0.0; ms = 0.0; frames = 0
+	if not shooting and m.arg("shots", "") != "":
+		var hits := f.men.log.filter(func(e): return e[1] == m.arg("shots", ""))
+		if hits.size() >= int(m.arg("nth", "1")): shooting = true; _film(hits[int(m.arg("nth", "1")) - 1])
+	if f.clock > secs or f.over:
+		var c := {}; for e in f.men.log: c[e[1]] = c.get(e[1], 0) + 1
+		print("FIGHT end %d s land %d: %s | deaths gun/rifle/shell, not led %s, led %s | men left %d | real %d s" % [f.clock, Front.number, c, f.horde.out.slice(16, 19), f.horde.out.slice(20, 23), f.men.count(), (Time.get_ticks_msec() - t0) / 1000])
+		var by := []; for e in f.men.log: by.append("%d:%s%d" % [e[0], {"back": "B", "forward": "F", "taken": "T", "failed": "X", "broken": "#"}[e[1]], e[2] + 1])
+		print("FIGHT log ", " ".join(by)); get_tree().quit()

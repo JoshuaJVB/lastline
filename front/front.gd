@@ -1,5 +1,5 @@
 class_name Front extends Node3D
-## The land, and the defence the Guard worked out for it. No fighting yet: this is for looking at.
+## The land, the defence the Guard worked out for it, and the battle for it. Runs itself.
 static var number := 1
 var land: Land
 var plan: Defence
@@ -10,6 +10,9 @@ var info: Label
 var view := 0
 var _over: Array[Node3D] = []
 var took := 0
+var fight: Battle
+var news: Label
+var strip: Strip
 
 func arg(n: String, def: String) -> String:
 	for a in OS.get_cmdline_user_args(): if a.begins_with("--" + n + "="): return a.split("=", true, 1)[1]
@@ -18,7 +21,7 @@ func arg(n: String, def: String) -> String:
 func _ready() -> void:
 	Main.sky(self, arg("shadows", "1") == "1")
 	ui = CanvasLayer.new(); add_child(ui)
-	info = _label(Control.PRESET_TOP_LEFT, Vector2(16, 12)); help = _label(Control.PRESET_BOTTOM_LEFT, Vector2(16, -62)); info.text = "The Guard is choosing its ground..."
+	info = _label(Control.PRESET_TOP_LEFT, Vector2(16, 12)); help = _label(Control.PRESET_BOTTOM_LEFT, Vector2(16, -88)); info.text = "The Guard is choosing its ground..."
 	cam = FlyCam.new(); cam.ground = func(_x: float, _z: float) -> float: return 0.0
 	cam.trench_z = func(_x: float) -> float: return 0.0
 	add_child(cam); cam.make_current(); cam.set_process(false)
@@ -28,8 +31,8 @@ func _ready() -> void:
 	land = Land.new(); add_child(land); land.make(number); var t1 := Time.get_ticks_msec()
 	plan = Defence.new(); plan.plan(land); var t2 := Time.get_ticks_msec(); land.show_ground(); land.show_trees(); _build(); took = Time.get_ticks_msec() - t; print("FRONT times land %d plan %d show %d ms" % [t1 - t, t2 - t1, took - (t2 - t)])
 	cam.ground = land.ground; cam.trench_z = func(x: float) -> float: return plan.z_at(0, x)
-	cam.far_out = 420.0; cam.set_tactical(true); overview(); cam._place(1.0); cam.set_process(true); _overlay(); show_view(0)
-	help.text = "V what the guns cover / what the mortars are laid on / off     N another piece of land     L the two-trench test, then the old battle\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera   H hide text"
+	cam.far_out = 420.0; cam.set_tactical(true); overview(); cam._place(1.0); cam.set_process(true); _overlay(); show_view(0); _battle()
+	help.text = "Left click a shell (test tool)   - / + smaller or bigger flood   J where the fighting is worst   V gun cover / mortars / off\nN another land   R again   L the two-trench test   Space pause   T speed   H hide text\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera"
 	var tst := arg("test", ""); if tst != "": add_child((load("res://tests/%s.gd" % tst) as GDScript).new())
 
 func overview() -> void: cam.set_tactical(true); cam.focus = Vector3(0, 0, 10); cam.dist = 330.0; cam.turn = 0.0
@@ -48,13 +51,9 @@ func _solid(c: Color, rough := 0.9) -> StandardMaterial3D: var m := StandardMate
 func _cube(s: Vector3) -> BoxMesh: var b := BoxMesh.new(); b.size = s; return b
 
 func _build() -> void:
-	var men: Array[Transform3D] = []; var bags: Array[Transform3D] = []; var barrels: Array[Transform3D] = []; var bodies: Array[Transform3D] = []; var posts: Array[Transform3D] = []; var strands: Array[Transform3D] = []; var tubes: Array[Transform3D] = []; var crates: Array[Transform3D] = []; var cut: Array[Transform3D] = []
-	for p in plan.men: men.append(Transform3D(Basis(Vector3.UP, sin(p.x * 7.0) * 0.4), p))
-	for p in plan.reserve: men.append(Transform3D(Basis(Vector3.UP, sin(p.x * 3.0) * 1.2), p))
+	var men: Array[Transform3D] = []; var bags: Array[Transform3D] = []; var posts: Array[Transform3D] = []; var strands: Array[Transform3D] = []; var tubes: Array[Transform3D] = []; var crates: Array[Transform3D] = []; var cut: Array[Transform3D] = []
 	for g in plan.guns:
-		var b := Basis(Vector3.UP, -g.yaw); var y := land.ground(g.pos.x, g.pos.z); var gp := Vector3(g.pos.x, g.pos.y, g.pos.z)
-		barrels.append(Transform3D(b, gp + b * Vector3(0, 0, -1.3))); bodies.append(Transform3D(b, gp + b * Vector3(0, -0.1, 0.3)))
-		for a: float in [-0.7, 0.7]: men.append(Transform3D(b, Vector3(gp.x, gp.y - 1.65, gp.z) + b * Vector3(a, 0, 0.9)))
+		var gp := Vector3(g.pos.x, g.pos.y, g.pos.z)
 		for a: float in [-1.0, -0.5, 0.5, 1.0]:
 			var bb := Basis(Vector3.UP, -g.yaw - a); bags.append(Transform3D(bb, Vector3(gp.x, gp.y - 0.55, gp.z) + bb * Vector3(0, 0, -2.3)))
 	for d in plan.dams: if int(d.x) % 2 == 0: bags.append(Transform3D(Basis(), plan.at(d + Vector2(0, -2.2), 0.2)))
@@ -70,7 +69,7 @@ func _build() -> void:
 	for s in plan.stumps: cut.append(Transform3D(Basis(Vector3.UP, s.x), plan.at(Vector2(s.x, s.z), 0.2)))
 	_put(Shapes.guard(), Shapes.mat("res://shaders/guard.gdshader"), men)
 	var iron := _solid(Color(0.05, 0.05, 0.055), 0.4); var wood := _solid(Color(0.13, 0.095, 0.065))
-	_put(_cube(Vector3(0.22, 0.24, 2.4)), iron, barrels); _put(_cube(Vector3(0.45, 0.5, 0.9)), iron, bodies); _put(_cube(Vector3(1.4, 1.1, 0.7)), _solid(Color(0.30, 0.25, 0.17)), bags); _put(_cube(Vector3(0.3, 0.3, 1.9)), iron, tubes)
+	_put(_cube(Vector3(1.4, 1.1, 0.7)), _solid(Color(0.30, 0.25, 0.17)), bags); _put(_cube(Vector3(0.3, 0.3, 1.9)), iron, tubes)
 	_put(_cube(Vector3(0.12, 1.4, 0.12)), wood, posts); _put(_cube(Vector3(0.05, 0.05, 1.0)), _solid(Color(0.16, 0.13, 0.11), 0.6), strands); _put(_cube(Vector3(0.8, 0.5, 0.6)), wood, crates); _put(_cube(Vector3(0.45, 0.6, 0.45)), wood, cut)
 
 func _tint(cells: Array, col: Color) -> Node3D:
@@ -91,10 +90,24 @@ func _overlay() -> void:
 	for m in plan.marks:
 		var t := TorusMesh.new(); t.inner_radius = 11.0; t.outer_radius = 12.0; var mi := MeshInstance3D.new(); mi.mesh = t; mi.position = m + Vector3(0, 1.5, 0); var mt := _solid(Color(0.4, 0.8, 1.0)); mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mt.no_depth_test = true; mi.material_override = mt; rings.add_child(mi)
 
+var note := ""
+func _battle() -> void:
+	fight = Battle.new(); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
+	strip = Strip.new(fight); strip.set_anchors_preset(Control.PRESET_TOP_RIGHT); strip.position += Vector2(-352, 14); ui.add_child(strip)
+	news = _label(Control.PRESET_TOP_RIGHT, Vector2(-392, 90)); news.add_theme_font_size_override("font_size", 14)
+
+func _process(_d: float) -> void:
+	if fight == null: return
+	var m := fight.men; info.text = "%d:%02d%s\nGuardsmen  %d     fallen  %d\nBugs  %d     killed  %d\nThrough the last line  %d\nFlood  %d a second%s" % [int(fight.clock) / 60, int(fight.clock) % 60, "  PAUSED" if fight.paused else ("  x%d" % int(fight.rate) if fight.rate > 1.0 else ""), m.count(), m.lost_men, fight.horde.alive(), fight.horde.killed(), fight.horde.leaked(), fight.inflow, note]
+	news.text = "\n".join(fight.news)
+
+func _unhandled_input(e: InputEvent) -> void:
+	if fight and cam.tactical and e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: fight.shell(cam.ground_at(e.position), 7.0, 0.9, true)
+
 func show_view(v: int) -> void:
 	view = v % 3
 	for i in 5: _over[i].visible = (view == 1 and i < 3) or (view == 2 and i >= 3)
-	info.text = "Land %d" % number + ["", "\nYellow to red: ground one, two, three or more machine guns can hit", "\nBlue: no machine gun reaches it.  Rings: where the mortars are laid"][view]
+	note = ["", "\nYellow to red: ground one, two, three or more machine guns can hit", "\nBlue: no machine gun reaches it.  Rings: spots the mortars have aimed at in advance"][view]
 
 func _unhandled_key_input(e: InputEvent) -> void:
 	if not e.pressed or e.echo or _over.is_empty(): return
@@ -105,4 +118,10 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		KEY_F: cam.set_tactical(not cam.tactical)
 		KEY_2: cam.go(KEY_2)
 		KEY_C: overview()
-		KEY_H: info.visible = not info.visible; help.visible = info.visible
+		KEY_R: get_tree().reload_current_scene()
+		KEY_J: cam.set_tactical(true); cam.focus = fight.hottest(); cam.dist = 95.0
+		KEY_EQUAL, KEY_KP_ADD: fight.inflow = minf(fight.inflow + 60.0, 900.0)
+		KEY_MINUS, KEY_KP_SUBTRACT: fight.inflow = maxf(fight.inflow - 60.0, 0.0)
+		KEY_SPACE: fight.paused = not fight.paused
+		KEY_T: fight.rate = 1.0 if fight.rate >= 4.0 else fight.rate * 2.0
+		KEY_H: info.visible = not info.visible; for c: Control in [help, news, strip]: c.visible = info.visible
