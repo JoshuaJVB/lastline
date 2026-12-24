@@ -2,7 +2,7 @@ extends Node
 ## Holds a gate, samples every xenos near it each 0.1 s, and reports where bodies first appear behind the line.
 func _ready() -> void:
 	var m := get_parent(); var s: Squad = m.squad; var t: Tide = m.tide; var gx := float(m.arg("gate", "-75")); m.rate = 8.0
-	for q in s.men: q.pos = Vector3(gx + (q.id - 1.5) * Squad.SPACING, 0, 160); q.path.clear()
+	for q in s.men: q.pos = Vector3(gx + (q.id - 1.5) * Squad.SPACING, 0, 160)
 	m.cam.focus = Vector3(gx, 0, 157); m.cam.dist = 40.0
 	while m.war.clock < float(m.arg("from", "166")): await get_tree().process_frame
 	m.rate = 1.0; var last := {}; var n := {"through the line": 0, "came round from behind": 0, "through solid wall": 0}; var ex: Array = []; var shot := false

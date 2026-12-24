@@ -59,7 +59,7 @@ func _mode(tactical: bool) -> void:
 	cam.set_tactical(tactical)
 	help.text = HELP_SQUAD if tactical else HELP_FLY
 
-const HELP_SQUAD := "Left click or drag select   Right click move (drag to set the line)   1-4 one marine   5 whole squad   Shift adds\nWASD pan   Wheel zoom   Q/E turn   C centre on squad   F free camera      Space pause   T speed   R restart   H hide text"
+const HELP_SQUAD := "Left click or drag select   Shift adds   1-4 one marine   5 whole squad\nRight click advance   Double right click run   Hold and pull to choose facing (Shift: run, Ctrl: ignore the ground)\nWASD pan   Wheel zoom   Q/E turn   C centre on squad   F free camera      Space pause   T speed   R restart   H hide text"
 const HELP_FLY := "WASD fly   Q/E down/up   Shift fast   Hold right mouse to look   Wheel fly speed   F back to the squad\n1 command   2 trench   3 gate   4 in the tide      Space pause   T speed x1/x2/x4   R restart   H hide text"
 
 func _hud() -> void:
@@ -72,7 +72,7 @@ func _hud() -> void:
 	lost.text = "THE SQUAD HAS FALLEN\nR to try again"
 	hud = mk.call(Control.PRESET_TOP_LEFT, Vector2(16, 12))
 	news = mk.call(Control.PRESET_TOP_RIGHT, Vector2(-330, 12))
-	help = mk.call(Control.PRESET_BOTTOM_LEFT, Vector2(16, -62))
+	help = mk.call(Control.PRESET_BOTTOM_LEFT, Vector2(16, -86))
 
 func _unhandled_key_input(e: InputEvent) -> void:
 	if not e.pressed or e.echo: return
@@ -92,6 +92,15 @@ func _process(delta: float) -> void:
 	for a in field.arches:
 		var show_it: bool = not cam.tactical or Vector2(cam.focus.x - a[0], cam.focus.z - 160.0).length() > 45.0
 		a[1].visible = show_it; a[2].visible = show_it
+	var c := cam.position; var f := cam.focus
+	for w in field.towers:
+		var hide_it := false
+		if cam.tactical:
+			for z: float in [155.0, 160.0, 165.0]:
+				var u := (z - c.z) / (f.z - c.z) if absf(f.z - c.z) > 0.1 else -1.0
+				if u > -0.15 and u < 1.0 and absf(lerpf(c.x, f.x, u) - w[0]) < 9.0 and lerpf(c.y, f.y, u) < 21.0: hide_it = true
+			if absf(c.x - w[0]) < 6.0 and absf(c.z - 160.0) < 7.0 and c.y < 20.0: hide_it = true
+		w[1].visible = not hide_it; w[2].visible = not hide_it
 	squad.active = cam.tactical; squad.draw(delta)
 	var lines := ""
 	for l in 3: lines += "\nLine %d   %2d/16 sectors   %4d men" % [l + 1, war.line_held(l), war.line_men(l)]

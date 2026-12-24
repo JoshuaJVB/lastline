@@ -66,3 +66,25 @@ SQ 166.1,124.8,162.6,0.00,34,1883,747,1.00,1427,32,0,0,0
 SQ brother 2 down at 166.2
 SQ brother 1 down at 167.7
 SQ ALL DOWN at 168.0, kills 758
+
+Movement step (rim = final uphill rule; trench and flat 0/1 at -65/-59 from the run before it, which did not change them):
+HOLD Crater rim 0 at (308.0, -65.0) of 10 spots: first blow 1.9, first man down +12.2, all down +17.9, kills 328
+HOLD Crater rim 1 at (-43.0, -59.0) of 10 spots: first blow 11.8, first man down +15.7, all down +19.3, kills 584
+HOLD Crater rim 3 at (-231.0, -53.0) of 10 spots: first blow 19.5, first man down +17.0, all down +28.9, kills 792
+HOLD Crater rim 4 at (-74.0, -36.0) of 10 spots: first blow 8.9, first man down +16.1, all down +24.6, kills 593
+HOLD flat 3 at (-215.0, -53.0) of 10 spots: first blow 30.9, first man down +10.8, all down +19.2, kills 921
+HOLD flat 4 at (-58.0, -36.0) of 10 spots: first blow 13.2, first man down +8.7, all down +15.7, kills 542
+HOLD flat 0 at (325.0, 30.0) of 10 spots: first blow 28.9, first man down +10.2, all down +19.1, kills 767
+HOLD flat 1 at (125.0, 30.0) of 10 spots: first blow 39.7, first man down +11.1, all down +18.1, kills 850
+HOLD flat 2 at (275.0, 21.0) of 10 spots: first blow 34.9, first man down +15.8, all down +26.7, kills 1094
+RANKS open ground (): 20.0s, off his place median 0.06 p95 0.57 m, closest two men 1.80 m, unfinished 0.00
+RANKS trench (Trench): 9.4s, off his place median 0.07 p95 0.31 m, closest two men 2.29 m, unfinished 0.00
+RANKS through the gate (): 45.0s, off his place median 0.05 p95 1.09 m, closest two men 1.80 m, unfinished 2.18
+RANKS open ground (): 9.0s, off his place median 0.12 p95 0.34 m, closest two men 1.80 m, unfinished 0.00
+RANKS trench (Trench): 4.7s, off his place median 0.16 p95 0.21 m, closest two men 2.23 m, unfinished 0.00
+RANKS through the gate (): 21.8s, off his place median 0.15 p95 1.73 m, closest two men 1.80 m, unfinished 0.00
+BENCH n=200000 view=1 alive=193179 corpses=6821 median=6.79ms p95=7.51ms max=7.8ms squad_kills=0 hunters=0 size=(1600.0, 900.0)
+BENCH n=200000 view=2 alive=187159 corpses=12841 median=7.88ms p95=8.54ms max=9.0ms squad_kills=0 hunters=0 size=(1600.0, 900.0)
+BENCH n=200000 view=4 alive=179770 corpses=20230 median=7.65ms p95=8.35ms max=8.8ms squad_kills=0 hunters=0 size=(1600.0, 900.0)
+BENCH n=200000 view=0 alive=169992 corpses=30008 median=7.48ms p95=8.28ms max=8.8ms squad_kills=122 hunters=7869 size=(1600.0, 900.0)
+flat 0: +9.4, flat 1: +10.1, trench 0: +39.6, trench 1: +30.4 (first man down, s after first blow)

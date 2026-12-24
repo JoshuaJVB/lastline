@@ -11,6 +11,10 @@ func _process(dt: float) -> void:
 func _draw() -> void:
 	var cam := get_viewport().get_camera_3d(); var font := get_theme_default_font()
 	if cam == null or not squad.active: return
+	if squad.hint != "" and not cam.is_position_behind(squad.hint_at):
+		var q := cam.unproject_position(squad.hint_at) + Vector2(-160, 44)
+		draw_string_outline(font, q, squad.hint, HORIZONTAL_ALIGNMENT_CENTER, 320, 17, 5, Color.BLACK)
+		draw_string(font, q, squad.hint, HORIZONTAL_ALIGNMENT_CENTER, 320, 17, Color(0.6, 1.0, 0.7))
 	for m in squad.men:
 		if m.down: continue
 		var top := m.pos + Vector3(0, 3.0, 0)

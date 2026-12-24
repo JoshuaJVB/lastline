@@ -16,7 +16,9 @@ const WALL_H := 7.0
 var height := PackedFloat32Array()
 var flags := PackedInt32Array()
 var nav := AStarGrid2D.new()   # the squad walks on the same 2 m cells the tide does
+var craters: Array[Vector3] = []   # x, z, radius of the ones big enough to hold
 var mats: Dictionary = {}
+var towers: Array = []         # x of a gate tower, its two boxes; hidden when they block the view of the squad
 var arches: Array = []         # the beam over each gate; hidden while commanding under it
 var walls: Array = []          # per sector: Array of MeshInstance3D
 var _seg_cells: Array = []     # per section: PackedInt32Array
@@ -54,6 +56,8 @@ func _heights(rng: RandomNumberGenerator) -> void:
 		var cx := rng.randf_range(-390, 390)
 		var cz := rng.randf_range(-430, 145)
 		var r := rng.randf_range(2.5, 8.5)
+		var rim := 0.10
+		if r >= 5.0: rim = 0.21; craters.append(Vector3(cx, cz, r))     # big shells throw up a rim worth standing on
 		var r2 := int(r * 1.6)
 		for dj in range(-r2, r2 + 1):
 			for di in range(-r2, r2 + 1):
@@ -61,7 +65,7 @@ func _heights(rng: RandomNumberGenerator) -> void:
 				if i < 0 or j < 0 or i >= W or j >= H: continue
 				var d := sqrt(di * di + dj * dj) / r
 				if d > 1.6: continue
-				height[j * W + i] += (-0.32 * r * (1.0 - d * d) if d < 1.0 else 0.10 * r * sin((d - 1.0) / 0.6 * PI))
+				height[j * W + i] += (-0.32 * r * (1.0 - d * d) if d < 1.0 else rim * r * sin((d - 1.0) / 0.6 * PI))
 				mask[j * W + i] = minf(mask[j * W + i], -(1.2 - d) if d < 1.2 else 0.0)
 	for l in 2:         # trench: 2 m deep, 3 m wide, with a parapet facing the enemy
 		for i in range(50, W - 50):
@@ -121,6 +125,15 @@ func _flags() -> void:
 	for k in GW * GH:
 		if flags[k] == 1: nav.set_point_solid(Vector2i(k % GW, k / GW))
 
+## Where a marine's boots are: trenches have a firing step, so he can see over the parapet.
+func footing(x: float, z: float) -> float:
+	var h := ground(x, z)
+	for l in 2: h += 1.2 * smoothstep(1.9, 1.2, absf(z - line_z(l, x)))
+	return h
+
+func in_trench(x: float, z: float) -> bool:
+	return absf(z - line_z(0, x)) < 1.5 or absf(z - line_z(1, x)) < 1.5
+
 func open_section(id: int) -> void:
 	for k in _seg_cells[id]: flags[k] = 0; nav.set_point_solid(Vector2i(k % GW, k / GW), false)
 
@@ -179,8 +192,8 @@ func _forts(rng: RandomNumberGenerator) -> void:
 		walls.append(parts)
 	for g: float in GATES:
 		for sg: float in [-1.0, 1.0]:
-			_box(Vector3(g + sg * (GATE_HALF + 3.0), 7.0, LINE_Z[2]), Vector3(6, 18, 8), stone)
-			_box(Vector3(g + sg * (GATE_HALF + 3.0), 16.6, LINE_Z[2]), Vector3(7, 1.2, 9), dark)
+			var tx := g + sg * (GATE_HALF + 3.0)
+			towers.append([tx, _box(Vector3(tx, 7.0, LINE_Z[2]), Vector3(6, 18, 8), stone), _box(Vector3(tx, 16.6, LINE_Z[2]), Vector3(7, 1.2, 9), dark)])
 		arches.append([g, _box(Vector3(g, 13.0, LINE_Z[2]), Vector3(14, 3, 5), stone), _box(Vector3(g, 13.2, LINE_Z[2] - 2.8), Vector3(5, 2.2, 0.4), brass)])
 	for l in 2:
 		for s in SECTORS:          # a gun bunker in every sector

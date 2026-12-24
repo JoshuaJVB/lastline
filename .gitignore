@@ -1,3 +1,4 @@
 .godot/
 _scratch/
 override.cfg
+*.translation

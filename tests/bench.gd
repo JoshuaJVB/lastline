@@ -6,7 +6,7 @@ func _ready() -> void:
 	for v in [1, 2, 4, 0]:      # 0 = tactical view, squad standing in the tide
 		if v > 0: m.cam.go(KEY_0 + v)
 		else:
-			for q in m.squad.men: q.pos.z = -90.0; q.path.clear(); q.health = 1e6; q.noise = 1.0
+			for q in m.squad.men: q.pos.z = -90.0; q.health = 1e6; q.noise = 1.0
 			m._mode(true); m.centre(); await get_tree().create_timer(1.0).timeout
 		await get_tree().create_timer(0.5).timeout
 		var ts: Array[float] = []; var t0 := Time.get_ticks_usec(); var l := t0

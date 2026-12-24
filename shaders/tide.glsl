@@ -34,6 +34,8 @@ const uint NONE = 0xffffffffu;
 const float NEAR = 45.0;           // m around a marine where xenos are solid to each other
 const float WINDUP = 0.9, WINDUP_BIG = 1.5;   // s from reaching a marine to each strike
 const float BIG_BLOW = 8.0;                    // a big one hits this many times harder
+const float CLIMB = 3.0;           // how hard slopes are for a charging xenos
+const float UPHILL = 0.3;
 const float LOCK = 2.9;            // m: marines this close stand as one wall
 const float BIG_HP = 30.0;         // bolts to kill a big one; the rest die to one
 const vec2 ORG = vec2(-450.0, -500.0);
@@ -215,7 +217,9 @@ void main(){
 		float ahead=dens(p+dir*2.5);
 		float sp=(big?4.2:6.0+2.0*g.m.x)*clamp(1.35-ahead/26.0,0.12,1.0);
 		if(f==2u&&!(hunt&&pd<10.0)) sp*=0.12;
-		if(hunt) sp*=1.15;
+		if(hunt){ // charging a marine uphill costs him his speed
+			sp*=1.15; float up=(height(p+dir*1.2)-height(p))/1.2; sp/=1.0+CLIMB*max(up,0.0);
+		}
 		vec2 want=dir*sp-grad*0.28*smoothstep(2.0,8.0,here);
 		g.v.xz=mix(g.v.xz,want,1.0-exp(-6.0*dt));
 		vec2 np=p+g.v.xz*dt;
@@ -248,7 +252,10 @@ void main(){
 				}
 				if(l<R+0.45&&!reach){       // close enough to strike this marine
 					reach=true; g.v.y+=dt; g.m.z=atan(-en.x,-en.y);
-					if(g.v.y>=(big?WINDUP_BIG:WINDUP)){ g.v.y=0.0; atomicAdd(harm[q].x,int((big?BIG_BLOW:1.0)*pc.hurt*100.0)); atomicAdd(harm[q].y,1); }
+					if(g.v.y>=(big?WINDUP_BIG:WINDUP)){ g.v.y=0.0;
+						// Striking uphill is weak: down to UPHILL of the force from 0.6 m below.
+						float below=clamp((mq.y-0.1-height(np))/0.5,0.0,1.0);
+						atomicAdd(harm[q].x,int((big?BIG_BLOW:1.0)*pc.hurt*100.0*mix(1.0,UPHILL,below))); atomicAdd(harm[q].y,1); }
 				}
 				if(l<R){
 					vec2 out_=mq.xz+en*R; if(flags[ci(cell(out_))]!=1u) np=out_; else { np=p; g.v.xz=vec2(0); }

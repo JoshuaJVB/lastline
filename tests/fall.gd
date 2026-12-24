@@ -7,7 +7,7 @@ func _ready() -> void:
 	await get_tree().create_timer(0.8).timeout
 	if again:
 		ck("R brings the squad back", s.standing().size() == 4 and s.men[0].health == 100.0 and not m.lost.visible, s.standing().size()); get_tree().quit(); return
-	for q in s.men: q.pos = Vector3(-75 + q.id * 2.5, 0, -60); q.path.clear()
+	for q in s.men: q.pos = Vector3(-75 + q.id * 2.5, 0, -60)
 	m.centre(); var hunted := 0; var shot := false
 	for i in 2400:
 		await get_tree().process_frame

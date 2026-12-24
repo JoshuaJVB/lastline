@@ -40,7 +40,7 @@ func _ready() -> void:
 					elif a[o + 2] > cc.z and a[o + 2] < cc.z + 8.0: bh += 1
 			if f + bh > 0: print("SQ %.0fs in front %d, behind %d, wall section up %s, touching %d DOWN-LOG" % [m.war.clock, f, bh, m.war.held[32 + int((cc.x + 400) / 50.0)], t.contact[0].z + t.contact[1].z + t.contact[2].z + t.contact[3].z])
 		if s.standing().is_empty(): print("SQ ALL DOWN at %.1f, kills %d" % [m.war.clock, t.bolt_kills]); break
-		if back > 0.0 and m.war.clock > back: back = 0.0; s.select([0, 1, 2, 3]); s.order_move(home)
+		if back > 0.0 and m.war.clock > back: back = 0.0; s.select([0, 1, 2, 3]); s.order_move(home, Vector2.ZERO, true)
 		if not shots.is_empty() and m.war.clock >= float(shots[0]):
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_jpg("res://_scratch/%s_%s.jpg" % [name, shots[0]], 0.88); shots.remove_at(0)
