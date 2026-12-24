@@ -15,7 +15,9 @@ func _ready() -> void:
 	m.cam.focus = Vector3(goal.x, 0, goal.y); await get_tree().create_timer(0.6).timeout
 	await click(m.cam.unproject_position(Vector3(goal.x, m.field.ground(goal.x, goal.y), goal.y)), MOUSE_BUTTON_RIGHT)
 	var secs := float(m.arg("secs", "40")); var shots: PackedStringArray = m.arg("shots", "").split(",", false); var next := 0.0; var name: String = m.arg("out", "sq")
-	print("SQ t,centre_x,centre_z,speed,touching,max_overlap_m,hits,misses,bolt_kills,wasted,fps")
+	print("SQ t,centre_x,centre_z,speed,touching,hits,bolt_kills,noise,hunters,h1,h2,h3,h4")
+	var back := float(m.arg("back", "0")); var hp: PackedStringArray = m.arg("home", "-75,136").split(","); var home := Vector2(float(hp[0]), float(hp[1]))
+	s.fell.connect(func(i: int) -> void: print("SQ brother %d down at %.1f" % [i + 1, m.war.clock]))
 	while m.war.clock < secs:
 		await get_tree().process_frame
 		m.cam.focus = s.centre()
@@ -28,7 +30,17 @@ func _ready() -> void:
 			next += 2.0; var sp := 0.0; var tc := 0.0; var ov := 0.0
 			for q in 4: sp += s.men[q].vel.length() / 4; tc += t.contact[q].z; ov = maxf(ov, t.contact[q].w)
 			var c := s.centre()
-			print("SQ %.1f,%.1f,%.1f,%.2f,%d,%.2f,%d,%d,%d,%d,%d" % [m.war.clock, c.x, c.z, sp, tc, ov, s.hits, s.misses, t.bolt_kills, t.bolt_waste, Engine.get_frames_per_second()])
+			print("SQ %.1f,%.1f,%.1f,%.2f,%d,%d,%d,%.2f,%d,%d,%d,%d,%d" % [m.war.clock, c.x, c.z, sp, tc, s.hits, t.bolt_kills, s.attention(), t.hunters[0] + t.hunters[1] + t.hunters[2] + t.hunters[3], s.men[0].health, s.men[1].health, s.men[2].health, s.men[3].health])
+		if m.arg("behind", "0") == "1" and int(m.war.clock / 6.0) != seen.get("b", -1):
+			seen["b"] = int(m.war.clock / 6.0); var a: PackedFloat32Array = t._rd.buffer_get_data(t._buf[0]).to_float32_array(); var f := 0; var bh := 0; var cc := s.centre()
+			for i in t.n:
+				var o := i * 12
+				if a[o + 3] == 1.0 and absf(a[o] - cc.x) < 5.0:
+					if a[o + 2] < cc.z and a[o + 2] > cc.z - 8.0: f += 1
+					elif a[o + 2] > cc.z and a[o + 2] < cc.z + 8.0: bh += 1
+			if f + bh > 0: print("SQ %.0fs in front %d, behind %d, wall section up %s, touching %d DOWN-LOG" % [m.war.clock, f, bh, m.war.held[32 + int((cc.x + 400) / 50.0)], t.contact[0].z + t.contact[1].z + t.contact[2].z + t.contact[3].z])
+		if s.standing().is_empty(): print("SQ ALL DOWN at %.1f, kills %d" % [m.war.clock, t.bolt_kills]); break
+		if back > 0.0 and m.war.clock > back: back = 0.0; s.select([0, 1, 2, 3]); s.order_move(home)
 		if not shots.is_empty() and m.war.clock >= float(shots[0]):
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_jpg("res://_scratch/%s_%s.jpg" % [name, shots[0]], 0.88); shots.remove_at(0)

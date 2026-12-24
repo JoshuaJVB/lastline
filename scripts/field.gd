@@ -10,7 +10,7 @@ const GH := 360
 const SECTORS := 16
 const LINE_Z := [0.0, 80.0, 160.0]
 const GATES := [-275.0, -75.0, 125.0, 325.0]
-const GATE_HALF := 7.0
+const GATE_HALF := 5.0       # 10 m: four marines shoulder to shoulder nearly fill it
 const WALL_H := 7.0
 
 var height := PackedFloat32Array()

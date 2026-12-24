@@ -6,6 +6,7 @@ var tide: Tide
 var war: War
 var squad: Squad
 var ui: CanvasLayer
+var lost: Label
 var cam: FlyCam
 var hud: Label
 var news: Label
@@ -23,12 +24,15 @@ func _ready() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = int(arg("seed", "40000"))
 	_sky()
 	field = Field.new(); add_child(field); field.build(rng)
-	tide = Tide.new(); add_child(tide); tide.prefill = float(arg("prefill", "0.6")); tide.setup(field, int(arg("n", "200000")))
+	tide = Tide.new(); add_child(tide); tide.hurt = float(arg("hurt", str(tide.hurt))); tide.prefill = float(arg("prefill", "0.6")); tide.setup(field, int(arg("n", "200000")))
 	war = War.new(); add_child(war); war.ammo_time = float(arg("ammo", str(war.ammo_time))); war.setup(field, tide, rng)
 	cam = FlyCam.new(); cam.ground = field.ground; cam.trench_z = func(x: float) -> float: return field.line_z(0, x)
 	add_child(cam); cam.make_current()
 	_hud()
 	squad = Squad.new(); add_child(squad); squad.setup(field, tide, war, ui)
+	squad.fell.connect(func(i: int) -> void:
+		war.log_lines.append("%d:%02d  Brother %d has fallen" % [int(war.clock) / 60, int(war.clock) % 60, i + 1])
+		if squad.standing().is_empty(): lost.show())
 	_mode(true); centre()
 	var t := arg("test", "")
 	if t != "": add_child((load("res://tests/%s.gd" % t) as GDScript).new())
@@ -55,7 +59,7 @@ func _mode(tactical: bool) -> void:
 	cam.set_tactical(tactical)
 	help.text = HELP_SQUAD if tactical else HELP_FLY
 
-const HELP_SQUAD := "Left click or drag select   Right click move   1-4 one marine   5 whole squad   Shift adds\nWASD pan   Wheel zoom   Q/E turn   C centre on squad   F free camera      Space pause   T speed   R restart   H hide text"
+const HELP_SQUAD := "Left click or drag select   Right click move (drag to set the line)   1-4 one marine   5 whole squad   Shift adds\nWASD pan   Wheel zoom   Q/E turn   C centre on squad   F free camera      Space pause   T speed   R restart   H hide text"
 const HELP_FLY := "WASD fly   Q/E down/up   Shift fast   Hold right mouse to look   Wheel fly speed   F back to the squad\n1 command   2 trench   3 gate   4 in the tide      Space pause   T speed x1/x2/x4   R restart   H hide text"
 
 func _hud() -> void:
@@ -63,6 +67,9 @@ func _hud() -> void:
 	var mk := func(anchor: int, pos: Vector2) -> Label:
 		var l := Label.new(); l.set_anchors_preset(anchor); l.position += pos; l.add_theme_font_size_override("font_size", 17)
 		l.add_theme_color_override("font_outline_color", Color.BLACK); l.add_theme_constant_override("outline_size", 5); cl.add_child(l); return l
+	lost = mk.call(Control.PRESET_CENTER_TOP, Vector2(-300, 150)); lost.size = Vector2(600, 90); lost.hide()
+	lost.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; lost.add_theme_font_size_override("font_size", 40)
+	lost.text = "THE SQUAD HAS FALLEN\nR to try again"
 	hud = mk.call(Control.PRESET_TOP_LEFT, Vector2(16, 12))
 	news = mk.call(Control.PRESET_TOP_RIGHT, Vector2(-330, 12))
 	help = mk.call(Control.PRESET_BOTTOM_LEFT, Vector2(16, -62))

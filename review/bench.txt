@@ -15,3 +15,54 @@ BENCH n=200000 view=0 alive=169002 corpses=30998 median=7.45ms p95=8.26ms max=9.
 LAND n=150 median=0.47 p95=1.50 max=1.67 m from the xenos hit
 OVERLAP within 25 m: 0 of 985 xenos are more than 40% inside another
 OVERLAP 60-72 m away: 272 of 667 xenos are more than 40% inside another
+
+Danger step:
+BENCH n=200000 view=1 alive=192766 corpses=7234 median=7.42ms p95=8.25ms max=9.7ms squad_kills=0 hunters=0 size=(1600.0, 900.0)
+BENCH n=200000 view=2 alive=187142 corpses=12858 median=8.56ms p95=9.27ms max=10.7ms squad_kills=0 hunters=0 size=(1600.0, 900.0)
+BENCH n=200000 view=4 alive=179842 corpses=20158 median=8.36ms p95=8.98ms max=10.6ms squad_kills=0 hunters=0 size=(1600.0, 900.0)
+BENCH n=200000 view=0 alive=170189 corpses=29811 median=8.15ms p95=8.93ms max=10.5ms squad_kills=122 hunters=7663 size=(1600.0, 900.0)
+scenarios:
+== open --goal=-75,-40 --speed=2 --secs=75 --shots=33
+SQ 26.0,-75.0,4.5,5.50,0,147,132,0.19,54,100,100,100,100
+SQ 34.0,-75.1,-28.4,3.83,72,338,311,0.30,1249,37,48,27,48
+SQ brother 3 down at 35.6
+SQ brother 1 down at 36.2
+SQ brother 4 down at 36.9
+SQ brother 2 down at 37.4
+SQ ALL DOWN at 37.4, kills 374
+== back --goal=-75,-20 --back=33 --speed=2 --secs=60
+SQ 26.0,-75.0,4.4,5.50,0,152,116,0.20,21,100,100,100,100
+SQ 34.0,-75.0,-15.3,5.09,49,340,284,0.30,587,30,34,33,41
+SQ 42.0,-75.0,28.0,5.50,0,532,400,0.30,0,47,38,41,60
+== gate --goal=-75,160 --speed=8 --secs=330 --behind=1 --shots=190
+SQ 170.0,-75.0,160.1,0.00,0,1284,254,0.39,6,100,100,100,100
+SQ 178.0,-75.0,160.1,0.00,11,1490,432,0.62,410,99,100,100,100
+SQ 180s in front 90, behind 0, wall section up 1, touching 13 DOWN-LOG
+SQ 186.0,-75.0,160.1,0.00,20,1686,607,0.85,1525,59,80,88,83
+SQ 186s in front 114, behind 0, wall section up 1, touching 17 DOWN-LOG
+SQ 192s in front 130, behind 0, wall section up 1, touching 22 DOWN-LOG
+SQ 194.1,-75.0,160.1,0.00,27,1896,797,1.00,2763,11,36,72,50
+SQ brother 1 down at 195.3
+SQ brother 2 down at 197.8
+SQ 198s in front 115, behind 22, wall section up 0, touching 15 DOWN-LOG
+SQ brother 3 down at 201.0
+SQ 202.1,-71.3,160.1,0.00,14,2007,905,1.00,3258,0,0,0,3
+SQ brother 4 down at 202.5
+SQ ALL DOWN at 202.6, kills 908
+== gate2 --goal=125,160 --speed=8 --secs=330 --behind=1 --shots=165
+SQ 100.2,125.1,160.1,0.00,0,515,111,0.36,1,100,100,100,100
+SQ 108.1,125.1,160.1,0.00,0,715,119,0.58,2,100,100,100,100
+SQ 134.1,125.1,160.1,0.00,0,1155,198,0.68,19,100,100,100,100
+SQ 142.0,125.1,160.1,0.00,0,1355,288,0.90,202,100,100,100,100
+SQ 144s in front 3, behind 0, wall section up 1, touching 0 DOWN-LOG
+SQ 150.0,125.1,160.1,0.00,7,1556,443,1.00,636,100,100,100,100
+SQ 150s in front 45, behind 0, wall section up 1, touching 10 DOWN-LOG
+SQ 156s in front 125, behind 6, wall section up 1, touching 30 DOWN-LOG
+SQ 158.2,125.1,160.1,0.00,31,1760,630,1.00,1032,100,92,68,13
+SQ brother 4 down at 158.8
+SQ 162s in front 190, behind 32, wall section up 1, touching 57 DOWN-LOG
+SQ brother 3 down at 163.0
+SQ 166.1,124.8,162.6,0.00,34,1883,747,1.00,1427,32,0,0,0
+SQ brother 2 down at 166.2
+SQ brother 1 down at 167.7
+SQ ALL DOWN at 168.0, kills 758

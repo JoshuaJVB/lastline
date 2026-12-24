@@ -4,13 +4,20 @@ class_name Squad extends Node3D
 
 const N := 4
 const SPEED := 5.5              # m/s
-const RADIUS := 0.75            # m
+const RADIUS := 0.9            # m
 const FIRE_RATE := 7.0          # bolts per second
 const RANGE := 55.0             # m
 const SPREAD := 0.010           # radians
 const BOLT_SPEED := 320.0       # m/s
 const TURN := 9.0               # rad/s
-const CROWD := 0.75             # how much each body in the way slows a marine
+const CROWD := 0.45             # how much each body in the way slows a marine
+const HEALTH := 100.0
+const REST := 3.0               # s without a blow before he starts to recover
+const RECOVER := 6.0            # health per second
+const NOTICE := Vector2(8, 70)  # m: how far off xenos turn on him, quiet .. loud
+const LOUDER := 35.0            # s of standing and firing to go from quiet to loud
+const QUIETER := 12.0           # s to fade again
+const SPACING := 2.5            # m between marines in line: close enough to stand as one wall (LOCK in tide.glsl)
 const START := Vector2(-75, 136)
 
 class Marine:
@@ -24,6 +31,12 @@ class Marine:
 	var fired := 0
 	var step := 0.0
 	var selected := false
+	var health := HEALTH
+	var harmed := 0.0           # damage total already taken off his health
+	var calm := 99.0            # s since the last blow
+	var noise := 0.0            # 0 quiet .. 1 loud
+	var down := false
+	var fall := 0.0
 	var flash := 0.0
 	var body: Node3D
 	var legs: Array[MeshInstance3D] = []
@@ -37,6 +50,7 @@ var war: War
 var men: Array[Marine] = []
 var hits := 0
 var misses := 0
+signal fell(who: int)
 var active := true              # false while flying free: the mouse then belongs to the camera
 var _rng := RandomNumberGenerator.new()
 var _shot_id := 0
@@ -44,21 +58,22 @@ var _by_shot := {}              # shot id -> marine
 var _bolts: Array = []          # start, end, launch time, flight time, agent, kind
 var _mm: MultiMesh
 var _drag := Vector2.INF
+var _order := Vector3.INF       # where the right button went down
 var _box: Panel
 var _marks: Array = []
 var _rings: Array[StandardMaterial3D] = []
 
 func setup(f: Field, t: Tide, w: War, ui: CanvasLayer) -> void:
 	field = f; tide = t; war = w; _rng.seed = 11; tide.on_hit = _on_hit
-	for on in 2:
+	for on in 3:
 		var rm := StandardMaterial3D.new(); rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; rm.no_depth_test = true
-		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; rm.albedo_color = Color(0.35, 1.0, 0.45, 0.95) if on else Color(0.35, 0.6, 1.0, 0.4)
+		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; rm.albedo_color = [Color(0.35, 0.6, 1.0, 0.5), Color(0.35, 1.0, 0.45, 0.95), Color(1.0, 0.15, 0.1, 1.0)][on]
 		rm.disable_fog = true; _rings.append(rm)
 	var vc := StandardMaterial3D.new(); vc.vertex_color_use_as_albedo = true; vc.vertex_color_is_srgb = true; vc.roughness = 0.5; vc.metallic = 0.2
 	var hot := StandardMaterial3D.new(); hot.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; hot.albedo_color = Color(6.0, 3.6, 1.2)
 	for i in N:
 		var m := Marine.new(); m.id = i
-		var p := START + Vector2((i - 1.5) * 3.0, absf(i - 1.5) * 0.8); m.pos = Vector3(p.x, field.ground(p.x, p.y), p.y)
+		var p := START + Vector2((i - 1.5) * SPACING, 0); m.pos = Vector3(p.x, field.ground(p.x, p.y), p.y)
 		m.body = Node3D.new(); add_child(m.body)
 		var torso := MeshInstance3D.new(); torso.mesh = Shapes.marine_body(); torso.material_override = vc; m.body.add_child(torso)
 		for sg: float in [-1.0, 1.0]:
@@ -74,34 +89,47 @@ func setup(f: Field, t: Tide, w: War, ui: CanvasLayer) -> void:
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = _mm; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
 	_box = Panel.new(); var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.3, 1, 0.4, 0.12); sb.border_color = Color(0.4, 1, 0.5, 0.9); sb.set_border_width_all(1)
 	_box.add_theme_stylebox_override("panel", sb); _box.mouse_filter = Control.MOUSE_FILTER_IGNORE; _box.hide(); ui.add_child(_box)
+	var bars := SquadBars.new(); bars.squad = self; bars.set_anchors_preset(Control.PRESET_FULL_RECT); bars.mouse_filter = Control.MOUSE_FILTER_IGNORE; ui.add_child(bars)
 	_upload(); draw(0.0)
 
 func centre() -> Vector3:
 	var c := Vector3.ZERO
-	for m in men: c += m.pos
-	return c / N
+	var a := standing()
+	if a.is_empty(): a = men
+	for m in a: c += m.pos
+	return c / a.size()
+
+func standing() -> Array[Marine]:
+	return men.filter(func(m: Marine) -> bool: return not m.down)
+
+func attention() -> float:
+	var n := 0.0
+	for m in standing(): n = maxf(n, m.noise)
+	return n
 
 func selected() -> Array[Marine]:
 	return men.filter(func(m: Marine) -> bool: return m.selected)
 
 func select(ids: Array, add := false) -> void:
 	for m in men:
-		m.selected = ids.has(m.id) or (add and m.selected)
+		m.selected = not m.down and (ids.has(m.id) or (add and m.selected))
 		m.ring.material_override = _rings[1 if m.selected else 0]
 
 # --- orders -------------------------------------------------------------------------------------
 
-func order_move(to: Vector2) -> void:
+## `line` sets which way the squad's line runs; without it, across the direction of travel.
+func order_move(to: Vector2, line := Vector2.ZERO) -> void:
 	var sel := selected()
 	if sel.is_empty(): return
 	var c := Vector2.ZERO
 	for m in sel: c += Vector2(m.pos.x, m.pos.z) / sel.size()
 	var side := (to - c).normalized().orthogonal() if to.distance_to(c) > 0.5 else Vector2.RIGHT
+	if line != Vector2.ZERO: side = line.normalized()
 	# A line across the direction of travel; each man keeps his place in it, so paths don't cross.
 	sel.sort_custom(func(a: Marine, b: Marine) -> bool: return Vector2(a.pos.x, a.pos.z).dot(side) < Vector2(b.pos.x, b.pos.z).dot(side))
 	for i in sel.size():
 		var m: Marine = sel[i]
-		var spot := field.open_spot((to + side * (i - (sel.size() - 1) * 0.5) * 3.0).clamp(Vector2(-388, -470), Vector2(388, 212)))
+		var spot := field.open_spot((to + side * (i - (sel.size() - 1) * 0.5) * SPACING).clamp(Vector2(-388, -470), Vector2(388, 212)))
 		m.path = field.route(Vector2(m.pos.x, m.pos.z), spot); m.stuck = 0.0
 		_mark(spot)
 
@@ -119,7 +147,7 @@ func ground_at(screen: Vector2) -> Vector3:
 
 func _pick(screen: Vector2) -> int:
 	var cam := get_viewport().get_camera_3d(); var best := -1; var bd := 45.0
-	for m in men:
+	for m in standing():
 		var d := cam.unproject_position(m.pos + Vector3(0, 1.2, 0)).distance_to(screen)
 		if d < bd: bd = d; best = m.id
 	return best
@@ -139,9 +167,14 @@ func _unhandled_input(e: InputEvent) -> void:
 					var p := m.pos + Vector3(0, 1.2, 0)
 					if not cam.is_position_behind(p) and r.has_point(cam.unproject_position(p)): ids.append(m.id)
 			select(ids, e.shift_pressed); _drag = Vector2.INF; _box.hide()
-	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_RIGHT and e.pressed:
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_RIGHT:
 		var g := ground_at(e.position)
-		if g != Vector3.INF: order_move(Vector2(g.x, g.z))
+		if e.pressed: _order = g
+		elif _order != Vector3.INF:
+			var a := Vector2(_order.x, _order.z); var b := Vector2(g.x, g.z) if g != Vector3.INF else a
+			if a.distance_to(b) > 2.5: order_move((a + b) * 0.5, b - a)    # dragged: stand along the drag
+			else: order_move(a)
+			_order = Vector3.INF
 	elif e is InputEventMouseMotion and _drag != Vector2.INF:
 		var r := Rect2(_drag, Vector2.ZERO).expand(e.position)
 		_box.visible = r.size.length() >= 8.0; _box.position = r.position; _box.size = r.size
@@ -153,23 +186,40 @@ func _unhandled_input(e: InputEvent) -> void:
 # --- simulation ---------------------------------------------------------------------------------
 
 func step(dt: float) -> void:
-	for m in men: _move(m, dt)
+	for m in men: _suffer(m, dt)
+	for m in standing(): _move(m, dt)
 	for i in N:
 		for j in range(i + 1, N):       # brothers don't share a spot
+			if men[i].down or men[j].down: continue
 			var d := men[j].pos - men[i].pos; d.y = 0; var l := d.length()
 			if l < RADIUS * 2.0:
 				var p := (d / l if l > 0.01 else Vector3.RIGHT) * (RADIUS * 2.0 - l) * 0.5
 				_shift(men[i], Vector2(-p.x, -p.z)); _shift(men[j], Vector2(p.x, p.z))
-	for m in men: _fight(m, dt)
+	for m in standing(): _fight(m, dt)
+	var land := {}
 	for k in range(_bolts.size() - 1, -1, -1):
 		var b: Array = _bolts[k]
 		if war.clock < b[2] + b[3]: continue
 		if b[5] == 1:
 			var d: Vector3 = b[1] - b[0]; var f := Vector2(d.x, d.z).normalized()
-			tide.impacts.append(Vector4(b[4], f.x, f.y, 0))
+			land[b[4]] = Vector4(b[4], f.x, f.y, land[b[4]].w + 1.0 if land.has(b[4]) else 1.0)
 			war._blast_fx(b[1] - Vector3(0, 0.5, 0), 0.8, 0.45)
 		_bolts.remove_at(k)
+	for v: Vector4 in land.values(): tide.impacts.append(v)
 	_upload()
+
+func _suffer(m: Marine, dt: float) -> void:
+	if m.down: m.fall = minf(m.fall + dt * 2.2, 1.0); return
+	var blow := tide.harm[m.id] - m.harmed; m.harmed += blow; m.calm += dt
+	if blow > 0.0: m.health -= blow; m.calm = 0.0
+	elif m.calm > REST: m.health = minf(m.health + RECOVER * dt, HEALTH)
+	# Standing and firing draws the tide; on the move he draws far less; silence lets it forget him.
+	var fighting := tide.tpos[m.id].w > 0.5 or m.calm < 1.0
+	var want := (0.3 if m.vel.length() > 2.0 else 1.0) if fighting else 0.0
+	m.noise = move_toward(m.noise, want, dt / (LOUDER if want > m.noise else QUIETER))
+	if m.health <= 0.0:
+		m.health = 0.0; m.down = true; m.path.clear(); m.vel = Vector2.ZERO; m.flash = 0.0; m.noise = 0.0
+		m.selected = false; m.ring.hide(); fell.emit(m.id)
 
 func _shift(m: Marine, by: Vector2) -> void:
 	var p := Vector2(m.pos.x, m.pos.z)
@@ -226,14 +276,16 @@ func _on_hit(id: int, agent: int, pos: Vector3, vel: Vector3, kind: int) -> void
 
 func _upload() -> void:
 	for m in men:
-		tide.marines[m.id * 2] = Vector4(m.pos.x, m.pos.y, m.pos.z, RADIUS)
-		tide.marines[m.id * 2 + 1] = Vector4(-sin(m.yaw), -cos(m.yaw), RANGE, 0)
+		tide.marines[m.id * 2] = Vector4(m.pos.x, m.pos.y, m.pos.z, 0.0 if m.down else RADIUS)
+		tide.marines[m.id * 2 + 1] = Vector4(-sin(m.yaw), -cos(m.yaw), RANGE, lerpf(NOTICE.x, NOTICE.y, m.noise))
 
 func draw(delta: float) -> void:
 	for m in men:
-		m.body.position = m.pos; m.body.rotation.y = m.yaw
+		m.body.position = m.pos; m.body.rotation = Vector3(-m.fall * m.fall * PI * 0.47, m.yaw, 0)
+		if m.down: m.body.position.y += 0.35 * m.fall
 		var sw := sin(m.step) * 0.6 * clampf(m.vel.length() / 2.5, 0.0, 1.0)
 		m.legs[0].rotation.x = sw; m.legs[1].rotation.x = -sw
+		m.ring.material_override = _rings[2] if m.calm < 0.15 else _rings[1 if m.selected else 0]
 		m.ring.position = m.pos + Vector3(0, 0.15, 0)
 		m.muzzle.visible = m.flash > 0.0; m.light.light_energy = 5.0 if m.flash > 0.0 else 0.0
 	for i in _mm.instance_count:

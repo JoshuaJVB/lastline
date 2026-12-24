@@ -26,6 +26,9 @@ var impacts := PackedVector4Array()
 var on_hit := Callable()                 # (id, agent, pos, vel, kind 1 hit / 0 miss / -1 no target)
 var contact: Array[Vector4] = []         # push x, push z, bodies touching, deepest overlap (m)
 var tpos: Array[Vector4] = []
+var harm := PackedFloat32Array()         # total damage done to each marine so far
+var hurt := 0.8                          # health a small one's blow takes (a big one takes 8 times that)
+var hunters := PackedInt32Array()
 
 var _rd: RenderingDevice
 var _buf: Array[RID] = []
@@ -39,7 +42,7 @@ var _field: Field
 
 func setup(field: Field, count: int) -> void:
 	_field = field; n = count; ready_count = int(n * (1.0 - prefill))
-	marines.resize(16); contact.resize(8); tpos.resize(8)
+	marines.resize(16); contact.resize(8); tpos.resize(8); harm.resize(8); hunters.resize(8)
 	coarse.resize(CW * CH); fire.resize(CW * CH)
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
 	mm.mesh = Shapes.xeno(); mm.instance_count = n
@@ -55,10 +58,11 @@ func _init_gpu() -> void:
 	var cells := Field.GW * Field.GH
 	var phi := PackedFloat32Array(); phi.resize(cells)
 	for k in cells: phi[k] = float(Field.GH - k / Field.GW)
+	var far := PackedFloat32Array(); far.resize(cells); far.fill(1e5)
 	_buf = [_mk(n * 48), RenderingServer.multimesh_get_buffer_rd_rid(multimesh.get_rid()), _mk(cells * 4),
 		_mk(cells * 4, phi.to_byte_array()), _mk(cells * 4, _field.flags.to_byte_array()), _mk(CW * CH * 4),
 		_mk(CW * CH * 4), _mk(_field.height.size() * 4, _field.height.to_byte_array()), _mk(64 * 16), _mk(32),
-		_mk(256), _mk(288), _mk(16 * 32), _mk(16 * 48), _mk(64 * 16), _mk(cells * 4), _mk(n * 4)]
+		_mk(256), _mk(416), _mk(16 * 32), _mk(16 * 48), _mk(64 * 16), _mk(cells * 4), _mk(n * 4), _mk(cells * 4, far.to_byte_array())]
 	var us: Array[RDUniform] = []
 	for i in _buf.size():
 		var u := RDUniform.new(); u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER; u.binding = i; u.add_id(_buf[i]); us.append(u)
@@ -94,6 +98,7 @@ func _step_gpu(dt: float) -> void:
 		passes.append([7, 64])
 	passes += [[0, cells], [1, n]]
 	for i in PHI_PASSES: passes.append([2, cells])
+	for i in 8: passes.append([9, cells])
 	passes.append([3, n]); passes.append([8, 8])
 	_dispatch(passes, dt)
 	blasts.clear()
@@ -114,6 +119,7 @@ func _on_shots(d: PackedByteArray, ns: int) -> void:
 func _on_squad(d: PackedByteArray) -> void:
 	for q in 8:
 		contact[q] = Vector4(d.decode_s32(q * 16) * 0.001, d.decode_s32(q * 16 + 4) * 0.001, d.decode_s32(q * 16 + 8), d.decode_s32(q * 16 + 12) * 0.001)
+		harm[q] = d.decode_s32(288 + q * 16) * 0.01; hunters[q] = d.decode_s32(288 + q * 16 + 8)
 		var o := 160 + q * 16
 		tpos[q] = Vector4(d.decode_float(o), d.decode_float(o + 4), d.decode_float(o + 8), d.decode_float(o + 12))
 
@@ -131,7 +137,7 @@ func _dispatch(passes: Array, dt: float) -> void:
 		var pc := PackedByteArray(); pc.resize(48)
 		pc.encode_float(0, dt); pc.encode_float(4, time); pc.encode_u32(8, p[0]); pc.encode_u32(12, n)
 		pc.encode_float(16, spawn_p); pc.encode_u32(20, mini(blasts.size(), 64)); pc.encode_u32(24, _frame); pc.encode_float(28, prefill)
-		pc.encode_u32(32, mini(shots.size() / 2, 16)); pc.encode_u32(36, mini(impacts.size(), 64))
+		pc.encode_u32(32, mini(shots.size() / 2, 16)); pc.encode_u32(36, mini(impacts.size(), 64)); pc.encode_float(40, hurt)
 		_rd.compute_list_set_push_constant(cl, pc, 48)
 		_rd.compute_list_dispatch(cl, ceili(p[1] / 64.0), 1, 1)
 		_rd.compute_list_add_barrier(cl)
