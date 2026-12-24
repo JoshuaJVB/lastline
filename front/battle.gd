@@ -1,13 +1,13 @@
 class_name Battle extends Node3D
 ## The swarm against the Guard on the new ground. Nobody commands it. Numbers are ours.
 
-var inflow := 420.0             # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
+var inflow := 380.0             # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
 const LEADERS := 4
 const RANGE := 105.0
 const HP := 260.0
 const SPEED := 5.0
 const RETURN := 40.0            # s before a dead one is replaced
-const RUSH := 14.0
+const RUSH := 22.0              # s: 14 until the last have started, the rest to get there
 const PATIENCE := 60.0
 var enough := 1300              # bugs in cover that make one go at once
 const TUBE_EVERY := 3.5         # s between shells from one pit
@@ -26,6 +26,7 @@ var fixed := 0.0
 var rushes := 0
 var news: Array[String] = []
 var over := false
+var _look := 0.0
 var _men: MultiMesh
 var _dead: MultiMesh
 var _tr: MultiMesh
@@ -153,11 +154,11 @@ func _walk(w: Dictionary, dt: float) -> void:
 	if h != w.line and w.rush <= 0.0: w.plan = minf(w.plan, 1.0); w.line = h
 	if w.plan <= 0.0 and not horde.vis.is_empty():
 		w.plan = 45.0; var goal := Vector2(w.home, hold_z(w.home) - 45.0); var best := -1e9
-		for x in range(int(w.home) - 70, int(w.home) + 71, 4):          # deep cover 30..56 m from the men
-			for d in range(30, 57, 4):
+		for x in range(int(w.home) - 70, int(w.home) + 71, 4):          # deep cover 30..94 m from the men
+			for d in range(30, 95, 4):
 				var z := hold_z(x) - d; var c := land.cell_of(Vector2(x, z)); var hid := 0
 				for b in range(-2, 3): for a in range(-2, 3): hid += int(horde.vis[(c.y + b) * Field.GW + c.x + a] == 0)
-				var v := hid - absf(x - w.pos.x) * 0.08
+				var v := hid * 3.0 - absf(x - w.pos.x) * 0.08 - d * 0.05 - (0.0 if horde.vis[c.y * Field.GW + c.x] == 0 else 60.0)
 				if v > best: best = v; goal = Vector2(x, z)
 		var c0 := land.cell_of(Vector2(minf(w.pos.x, w.home) - 80, minf(w.pos.y, goal.y) - 6)); var c1 := land.cell_of(Vector2(maxf(w.pos.x, w.home) + 80, maxf(w.pos.y, goal.y) + 6))
 		for j in range(c0.y, c1.y + 1): for i in range(c0.x, c1.x + 1): var m := horde.vis[j * Field.GW + i]; land.nav.set_point_weight_scale(Vector2i(i, j), 1.0 + (0.0 if m == 0 else 12.0 * _bits(m)))
@@ -190,6 +191,7 @@ func step(dt: float) -> void:
 		else:
 			w.fall += dt; w.wait -= dt; w.body.rotation.x = -minf(w.fall * 3.0, 1.5); w.body.position.y = g + 0.6
 			if w.wait <= 0.0: _arrive(w)
+	_look -= dt; if _look <= 0.0: _look = 1.5; horde.guns_changed = true      # what the men can see changes as they come and go
 	horde.spawn_p = clampf(inflow * dt / maxf(horde.ready_(), 1.0), 0.0, 1.0) if clock > 0.3 else 0.0
 	horde.step(dt)
 	if not over: over = men.held.count(3) == Garrison.SECS; if over: news.append("The front is gone")

@@ -38,6 +38,7 @@ func make(s: int) -> void:
 			height[j * W + i] = lerpf(v, land, t) - 1.5 * t * (1.0 - t)      # the lower of the two, blended
 			bed_kind[j * W + i] = smoothstep(BED + 1.5, BED - 1.0, d)
 	_side_stream(r)
+	_gullies(r)
 	for c in 190: _crater(r, r.randf_range(-435, 435), r.randf_range(-270, -45), r.randf_range(2.5, 7.0))
 	_woods(r, no)
 
@@ -58,6 +59,35 @@ func _side_stream(r: RandomNumberGenerator) -> void:
 					var d := Vector2(i - 450.0 - p.x, j - 500.0 - p.z).length(); var q := j * W + i
 					height[q] = minf(height[q], p.y + 2.2 * smoothstep(1.8, 4.5, d) + maxf(d - 4.5, 0.0) * 0.32)
 					bed_kind[q] = maxf(bed_kind[q], 0.8 * smoothstep(2.6, 1.2, d))
+
+## Rain has cut the slope that falls away towards the enemy: dry gullies start below the ridge and wind down to the north, each with a branch or two.
+## They were there before the war. They are also the swarm's way in.
+func _gullies(r: RandomNumberGenerator) -> void:
+	var x := -400.0 + r.randf() * 50.0
+	while x < 410.0:
+		var z := r.randf_range(-45.0, 5.0)
+		if river_off(x, z - 60.0) > 45.0:
+			var main := _wash(r, x, z, 0.0, 300.0, r.randf_range(3.6, 4.8)); var side := 1.0 if r.randf() < 0.5 else -1.0
+			for b in 2 + r.randi() % 2:                 # branches come in from the side, along the slope
+				var p: Vector3 = main[mini(int(r.randf_range(8.0, 22.0)) + b * 7, main.size() - 1)]; _wash(r, p.x, p.z, side * r.randf_range(1.15, 1.5), r.randf_range(35.0, 60.0), 3.4, p.y); side = -side
+		x += r.randf_range(75.0, 115.0)
+
+## heading: 0 = downhill, to the north. A branch (from given) is walked from its mouth upwards.
+func _wash(r: RandomNumberGenerator, x: float, z: float, heading: float, far: float, deep: float, from := 999.0) -> Array[Vector3]:
+	var way: Array[Vector3] = []; var y := from; var ph := r.randf() * TAU; var wl := r.randf_range(0.075, 0.11); var s := 0.0
+	while s < far and z > -470.0 and absf(x) < 440.0:
+		var g := ground(x, z)
+		if from > 900.0: y = minf(y - 0.02, g - deep * smoothstep(0.0, 30.0, s))
+		else: y = maxf(y + 0.05, g - deep * smoothstep(far, far * 0.6, s))
+		if river_off(x, z) < BED + 6.0: break
+		way.append(Vector3(x, y, z)); var a := heading + (0.95 if from > 900.0 else 0.35) * sin(s * wl + ph); x += 3.0 * sin(a); z -= 3.0 * cos(a); s += 3.0
+	for k in way.size() - 1:
+		for t: float in [0.0, 0.5]:
+			var p := way[k].lerp(way[k + 1], t); var i0 := int(p.x + 450.0); var j0 := int(p.z + 500.0)
+			for j in range(maxi(j0 - 9, 0), mini(j0 + 10, H)): for i in range(maxi(i0 - 9, 0), mini(i0 + 10, W)):
+				var d := Vector2(i - 450.0 - p.x, j - 500.0 - p.z).length(); var q := j * W + i
+				if d < 9.0: height[q] = minf(height[q], p.y + 4.6 * smoothstep(2.0, 5.6, d) + maxf(d - 5.6, 0.0) * 1.4); mask[q] = minf(mask[q], -0.35 * smoothstep(4.0, 1.0, d))
+	return way
 
 func _crater(_r: RandomNumberGenerator, cx: float, cz: float, r: float) -> void:
 	if in_bed(cx, cz): return

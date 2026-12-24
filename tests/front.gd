@@ -49,6 +49,7 @@ func _ready() -> void:
 	print("LAND %d | river: blocked or uphill at %d places | links %d, loose ends %d, left/right of river %s | guns front %d rear %d | ground covered by 1+ %.0f%% 2+ %.0f%% | front trench under fire from behind %.0f%% | mortar marks %d | men %d | %d ms" % [Front.number, up, p.links.size(), loose, left, p.guns.filter(func(g): return not g.rear).size(), p.guns.filter(func(g): return g.rear).size(), 100 * p.share(1), 100 * p.share(2), 100 * p.front_held(), p.marks.size(), p.men.size(), m.took])
 	if m.arg("shots", "") != "":
 		for v in 3: m.show_view(v); await _shot("%d_%d" % [Front.number, v])
+		m.show_view(0); m.cam.dist = 130.0; m.cam.focus = Vector3(-160, 0, m.plan.z_at(0, -160) - 50.0); await _shot("%d_near" % Front.number)
 		m.show_view(0); m.cam.dist = 120.0; m.cam.focus = Vector3(l.river_x(p.z_at(0, 0)), 0, p.z_at(0, 0) + 20.0); await _shot("%d_river" % Front.number)
 		m.cam.go(KEY_2); await _shot("%d_man" % Front.number)
 		var k := p.links[1]; m.cam.set_tactical(false); m.cam.position = p.at(k[k.size() / 2], 16.0) + Vector3(0, 0, 20); m.cam.look_at(p.at(k[0])); m.cam.position = p.at(k[k.size() / 2], 32.0) + Vector3(0, 0, 4); m.cam.look_at(p.at(k[k.size() / 2])); await _shot("%d_link" % Front.number)
