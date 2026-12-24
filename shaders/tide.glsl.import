@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://2adop3lfdy60"
+path="res://.godot/imported/tide.glsl-004c97ba7afe838fa96055fb4ab0d837.res"
+
+[deps]
+
+source_file="res://shaders/tide.glsl"
+dest_files=["res://.godot/imported/tide.glsl-004c97ba7afe838fa96055fb4ab0d837.res"]
+
+[params]
+
