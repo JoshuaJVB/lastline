@@ -1,4 +1,4 @@
-extends Node3D
+class_name Main extends Node3D
 ## Last Line: the war runs by itself; the hive is led by synapse creatures you can kill with test shells.
 ## The four marines are parked: run with --squad to get the old mode back (leaderless tide, ammunition timer).
 
@@ -17,7 +17,6 @@ var news: Label
 var help: Label
 var paused := false
 var rate := 1.0
-var sun: DirectionalLight3D
 
 func arg(name: String, def: String) -> String:
 	for a in OS.get_cmdline_user_args():
@@ -26,7 +25,7 @@ func arg(name: String, def: String) -> String:
 
 func _ready() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = int(arg("seed", "40000"))
-	_sky()
+	sky(self, arg("shadows", "1") == "1")
 	field = Field.new(); add_child(field); field.build(rng)
 	tide = Tide.new(); add_child(tide); tide.hurt = float(arg("hurt", str(tide.hurt))); tide.prefill = float(arg("prefill", "0.6" if _parked() else "0.35")); tide.setup(field, int(arg("n", "200000")))
 	war = War.new(); add_child(war); war.ammo_time = float(arg("ammo", "400" if _parked() else "0"))
@@ -50,7 +49,7 @@ func _ready() -> void:
 ## True when the old marines mode was asked for.
 func _parked() -> bool: return OS.get_cmdline_user_args().has("--squad")
 
-func _sky() -> void:
+static func sky(to: Node3D, shadows: bool) -> void:
 	var env := Environment.new()
 	var sky := Sky.new(); var sm := ProceduralSkyMaterial.new()
 	sm.sky_top_color = Color(0.10, 0.085, 0.09); sm.sky_horizon_color = Color(0.46, 0.33, 0.25); sm.sky_curve = 0.13
@@ -60,10 +59,10 @@ func _sky() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC; env.tonemap_exposure = 1.15
 	env.glow_enabled = true; env.glow_intensity = 0.7; env.glow_hdr_threshold = 1.1
 	env.fog_enabled = true; env.fog_light_color = Color(0.46, 0.33, 0.25); env.fog_density = 0.0012; env.fog_sky_affect = 0.0
-	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
-	sun = DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-24, -148, 0); sun.light_color = Color(1.0, 0.76, 0.54); sun.light_energy = 2.0
-	sun.shadow_enabled = arg("shadows", "1") == "1"; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 260; add_child(sun)
+	var we := WorldEnvironment.new(); we.environment = env; to.add_child(we)
+	var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-24, -148, 0); sun.light_color = Color(1.0, 0.76, 0.54); sun.light_energy = 2.0
+	sun.shadow_enabled = shadows; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 260; to.add_child(sun)
 
 func centre() -> void:
 	if squad: cam.focus = squad.centre()
@@ -76,7 +75,7 @@ func _mode(tactical: bool) -> void:
 	help.text = (HELP_SQUAD if squad else HELP_HIVE) if tactical else HELP_FLY
 
 const HELP_SQUAD := "Left click or drag select   Shift adds   1-4 one marine   5 whole squad\nRight click advance   Double right click run   Hold and pull to choose facing (Shift: run, Ctrl: ignore the ground)\nWASD pan   Wheel zoom   Q/E turn   C centre on squad   F free camera      Space pause   T speed   R restart   H hide text"
-const HELP_HIVE := "Left click: a heavy shell where you point, or on the marked creature (a test tool, not the final weapon)\nBugs: purple = led by a synapse creature, pale = in shock, dark = leaderless\nWASD pan   Wheel zoom   Q/E turn   C jump to the attack   F free camera      Space pause   T speed   R restart   H hide text"
+const HELP_HIVE := "Left click: a heavy shell where you point, or on the marked creature (a test tool)   L the two-trench test\nBugs: purple = led by a synapse creature, pale = in shock, dark = leaderless\nWASD pan   Wheel zoom   Q/E turn   C jump to the attack   F free camera      Space pause   T speed   R restart   H hide text"
 const HELP_FLY := "WASD fly   Q/E down/up   Shift fast   Hold right mouse to look   Wheel fly speed   F back to command\n1 command   2 trench   3 gate   4 in the tide      Space pause   T speed x1/x2/x4   R restart   H hide text"
 
 func _hud() -> void:
@@ -99,6 +98,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		KEY_F: _mode(not cam.tactical)
 		KEY_C: if cam.tactical: centre()
 		KEY_R: get_tree().reload_current_scene()
+		KEY_L: get_tree().change_scene_to_file("res://scenes/lab.tscn")
 		KEY_H:
 			for l in [hud, news, help]: l.visible = not l.visible
 
@@ -108,15 +108,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	var best: Hive.Synapse = null; var bd := 34.0
 	for s in hive.brood:
 		if s.alive and marks.at(s) != Vector2.INF and marks.at(s).distance_to(e.position) < bd: bd = marks.at(s).distance_to(e.position); best = s
-	_shells.append([war.clock + 1.2, best, _ground_at(e.position)])
-
-func _ground_at(m: Vector2) -> Vector3:
-	var o := cam.project_ray_origin(m); var d := cam.project_ray_normal(m); var t := 0.0
-	while t < 1200.0:
-		var p := o + d * t; var h := p.y - field.ground(p.x, p.z)
-		if h < 0.1: return p
-		t += maxf(h * 0.5, 0.3)
-	return o + d * 1200.0
+	_shells.append([war.clock + 1.2, best, cam.ground_at(e.position)])
 
 func _land() -> void:
 	for k in range(_shells.size() - 1, -1, -1):

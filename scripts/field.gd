@@ -165,6 +165,12 @@ func route(a: Vector2, b: Vector2) -> PackedVector2Array:
 	if not out.is_empty(): out[-1] = b
 	return out
 
+## Always along the weighted grid, even where a straight line would do.
+func route_quiet(a: Vector2, b: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for id in nav.get_id_path(cell_of(a), cell_of(b), true): out.append(Vector2(id) * 2.0 + Vector2(-449, -499))
+	return out
+
 func _box(pos: Vector3, size: Vector3, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = size; mi.mesh = b; mi.material_override = m
 	mi.position = pos; add_child(mi); return mi

@@ -77,3 +77,11 @@ func _process(dt: float) -> void:
 	if v != Vector3.ZERO: position += v.normalized() * speed * (3.0 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0) * dt
 	position = position.clamp(Vector3(-430, -5, -490), Vector3(430, 320, 400))
 	position.y = maxf(position.y, ground.call(position.x, position.z) + 1.2)
+
+func ground_at(m: Vector2) -> Vector3:
+	var o := project_ray_origin(m); var d := project_ray_normal(m); var t := 0.0
+	while t < 1200.0:
+		var p := o + d * t; var h: float = p.y - ground.call(p.x, p.z)
+		if h < 0.1: return p
+		t += maxf(h * 0.5, 0.3)
+	return o + d * 1200.0
