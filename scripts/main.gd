@@ -75,7 +75,7 @@ func _mode(tactical: bool) -> void:
 	help.text = (HELP_SQUAD if squad else HELP_HIVE) if tactical else HELP_FLY
 
 const HELP_SQUAD := "Left click or drag select   Shift adds   1-4 one marine   5 whole squad\nRight click advance   Double right click run   Hold and pull to choose facing (Shift: run, Ctrl: ignore the ground)\nWASD pan   Wheel zoom   Q/E turn   C centre on squad   F free camera      Space pause   T speed   R restart   H hide text"
-const HELP_HIVE := "Left click: a heavy shell where you point, or on the marked creature (a test tool)   L the two-trench test\nBugs: purple = led by a synapse creature, pale = in shock, dark = leaderless\nWASD pan   Wheel zoom   Q/E turn   C jump to the attack   F free camera      Space pause   T speed   R restart   H hide text"
+const HELP_HIVE := "Left click: a heavy shell where you point, or on the marked creature (a test tool)   L the new ground\nBugs: purple = led by a synapse creature, pale = in shock, dark = leaderless\nWASD pan   Wheel zoom   Q/E turn   C jump to the attack   F free camera      Space pause   T speed   R restart   H hide text"
 const HELP_FLY := "WASD fly   Q/E down/up   Shift fast   Hold right mouse to look   Wheel fly speed   F back to command\n1 command   2 trench   3 gate   4 in the tide      Space pause   T speed x1/x2/x4   R restart   H hide text"
 
 func _hud() -> void:
@@ -98,7 +98,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		KEY_F: _mode(not cam.tactical)
 		KEY_C: if cam.tactical: centre()
 		KEY_R: get_tree().reload_current_scene()
-		KEY_L: get_tree().change_scene_to_file("res://scenes/lab.tscn")
+		KEY_L: get_tree().change_scene_to_file("res://scenes/front.tscn")
 		KEY_H:
 			for l in [hud, news, help]: l.visible = not l.visible
 
