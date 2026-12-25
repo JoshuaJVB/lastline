@@ -46,9 +46,11 @@ void vertex(){
 	} else {
 		float lean=run*0.16+go*0.05+still*(0.05+0.09*fract(s*0.53))*aim+0.16*low_+(job==2.0?0.17:0.0);
 		if(part>3.5&&part<4.5){      // the skirt is pushed by whichever thigh is behind it, and blows about a little
-			float th,sh; leg(foot(ph+(VERTEX.x>0.0?0.5:0.0),v,go)+vec2(VERTEX.x>0.0?-wide:wide,0.0),hy,th,sh); float push=-sin(th)*(th>0.0?0.56:0.36)*max(go,still)*(1.0-0.4*low_);
+			float th,sh; leg(foot(ph+(VERTEX.x>0.0?0.5:0.0),v,go)+vec2(VERTEX.x>0.0?-wide:wide,0.0),hy,th,sh); float push=-sin(th)*(th>0.0?0.56:0.36)*max(go,still);
 			float front=smoothstep(0.05,-0.12,at.z); push=mix(max(push,-0.02),min(push,0.02),front);
-			VERTEX.z+=along*(push*smoothstep(0.0,0.05,abs(at.x))+(0.10*run+0.05*go)*(1.0-front)+0.012*sin(t*1.7+s+at.x*9.0)*up);
+			push=mix(push,clamp(push,-0.27,0.10),low_); float drape=mix(along,min(along*2.0,1.25-0.45*along),low_);      // kneeling: out over the knee, then it hangs
+			VERTEX.z+=drape*(push*smoothstep(0.0,0.05,abs(at.x))+(0.10*run+0.05*go)*(1.0-front)*step(low_,0.5)+0.012*sin(t*1.7+s+at.x*9.0)*up);
+			if(job==3.0) VERTEX.z*=mix(1.0,0.5,along);      // he lies: the coat lies flat
 			VERTEX.y+=along*along*abs(push)*0.32;
 		}
 		if(part>2.5&&part<3.5||part>5.5){     // the gun turns about its butt; the arms reach from the shoulders to where the hands are wanted
@@ -71,7 +73,7 @@ void vertex(){
 		}
 		if(part>4.5&&part<5.5){ float w=(1.0-aim)*(0.35*sin(t*0.5+s)+0.15*sin(t*0.23+s*1.7))*up*(1.0-go*0.6), c=cos(w), q=sin(w); VERTEX.xz=vec2(c*VERTEX.x+q*VERTEX.z,-q*VERTEX.x+c*VERTEX.z); r=yaw(r,w); }
 		else if(up>0.5&&go<0.5) VERTEX.y+=0.006*sin(t*1.6+s)*smoothstep(1.0,1.4,at.y);      // breathes
-		float hang=part>3.5&&part<4.5?1.0-along:1.0; VERTEX.zy=vec2(0.0,1.0)+turn(vec2(VERTEX.z,VERTEX.y-1.0),-lean*hang)+vec2(0.0,bob); r=tip(r,-lean*hang);
+		float hang=part>3.5&&part<4.5?1.0-along:1.0; VERTEX.zy=vec2(0.0,1.0)+turn(vec2(VERTEX.z,VERTEX.y-1.0),-lean*hang)+vec2(0.0,bob); r=tip(r,-lean*hang); if(part>3.5&&part<4.5&&up>0.5&&VERTEX.y<0.03){ VERTEX.xz*=1.0+0.35*(0.03-VERTEX.y); VERTEX.y=0.03; }      // the hem lies on the ground
 	}
 	NORMAL=r*NORMAL; mat3 w3=mat3(VIEW_MATRIX)*mat3(normalize(MODEL_MATRIX[0].xyz),normalize(MODEL_MATRIX[1].xyz),normalize(MODEL_MATRIX[2].xyz))*r; ax=w3[0]*flip; ay=w3[1]; az=w3[2];
 	mul=(0.82+0.36*INSTANCE_CUSTOM.x)*mix(1.0,0.55,step(0.9,INSTANCE_CUSTOM.w));

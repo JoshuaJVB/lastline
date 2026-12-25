@@ -10,7 +10,7 @@ var _hdata := PackedFloat32Array()       # the same for the figures in _bear (se
 var _htex: ImageTexture
 var _t := 0.0
 const M := Garrison.MAX
-const GUARD := ""          # which figures of front/figures.gd; empty = the plain ones
+const GUARD := "krieg"     # the men: krieg or cadian (front/art.gd); --guard=plain shows the old ones
 const BUG := "hive"
 var crowd: Crowd
 var _worn: Array[MultiMeshInstance3D] = []
@@ -28,6 +28,9 @@ var _shells: MultiMesh
 var _clow := PackedFloat32Array()
 var _nests := []                         # the posts with a machine gun
 var _turn := 0; var _owed := 0.0
+var _ledge := {}                         # 2 m cell -> [where the step is, how high, which way it faces]
+var _flat := []                          # men who lie: wounded in the trench or at the aid post
+var _buried := 0                         # the next of the dead to be laid out
 const GRIP := Vector3(0.0, -1.19, 1.32)      # gunner's feet from the middle of his gun, in the gun's frame: puts his hands on the grips
 
 func setup(battle: Battle) -> void:
@@ -37,7 +40,7 @@ func setup(battle: Battle) -> void:
 	_wear(b._men, _tex); _wear(b._bear, _htex); if _guard != "": _nests = b.men.posts.filter(func(p) -> bool: return p.gun >= 0); _posts(); _crews(fr)
 
 func _dress(guard: String, bug: String) -> void:
-	if guard != "":
+	if guard != "" and guard != "plain":
 		var ours := guard in Art.MEN; var mesh: Mesh = Art.mesh("guard_%s_near" % guard) if ours else Figures.man(guard).done(); var old := load("res://shaders/guard.gdshader"); var new := load("res://shaders/man.gdshader")
 		for n: Node in b.get_children() + b.get_parent().get_children():
 			if n is MultiMeshInstance3D and n.material_override is ShaderMaterial and n.material_override.shader == old: 
@@ -75,9 +78,10 @@ func _posts() -> void:
 	for p in b.men.posts:
 		if p.gun >= 0:
 			var e := b.plan.guns[p.gun]; var y := Basis(Vector3.UP, -e.yaw); var q: Vector3 = e.pos + y * Vector3(0, 0, 1.15); q.y = maxf(e.pos.y + GRIP.y, land.ground(q.x, q.z)); var g := land.ground(q.x, q.z)
+			_ledge.get_or_add(_cell(q.x, q.z), []).append([q.x, q.z, q.y, -e.yaw])
 			if q.y - g > 0.12: steps.append(Transform3D(y * Basis.from_scale(Vector3(3.0, q.y - g + 0.3, 1.7)), Vector3(q.x, (q.y + g - 0.3) * 0.5, q.z)))
 			var f := land.ground(e.pos.x, e.pos.z); mounts.append(Transform3D(y * Basis.from_scale(Vector3(1, e.pos.y - f, 1)), Vector3(e.pos.x, (e.pos.y + f) * 0.5, e.pos.z)))
-		else: var g := land.ground(p.at.x, p.at.z); if p.at.y - g > 0.12: steps.append(Transform3D(Basis(Vector3.UP, p.out) * Basis.from_scale(Vector3(1.3, p.at.y - g + 0.3, 0.95)), Vector3(p.at.x, (p.at.y + g - 0.3) * 0.5, p.at.z)))
+		else: _ledge.get_or_add(_cell(p.at.x, p.at.z), []).append([p.at.x, p.at.z, p.at.y, p.out]); var g := land.ground(p.at.x, p.at.z); if p.at.y - g > 0.12: steps.append(Transform3D(Basis(Vector3.UP, p.out) * Basis.from_scale(Vector3(1.3, p.at.y - g + 0.3, 0.95)), Vector3(p.at.x, (p.at.y + g - 0.3) * 0.5, p.at.z)))
 	# one step along the wall from man to man, not a block for each
 	var row := b.men.posts.filter(func(p) -> bool: return p.gun < 0 and p.at.y - land.ground(p.at.x, p.at.z) > 0.12); row.sort_custom(func(p, q) -> bool: return p.at.x < q.at.x)
 	for i in row.size():
@@ -135,11 +139,34 @@ func _gunners() -> void:
 		if p.man < 0 or men.state[p.man] != Garrison.POST: continue
 		var y := Basis(Vector3.UP, -men.gun_yaw[p.gun]); var q: Vector3 = b.plan.guns[p.gun].pos + y * GRIP; var want := q.y; q.y = clampf(b.land.ground(q.x, q.z), want, want + 0.36); _low[p.man] = (q.y - want) / 0.36; b._men.set_instance_transform(p.man, Transform3D(y, q))
 
+func _cell(x: float, z: float) -> Vector2i: return Vector2i(floori(x * 0.5), floori(z * 0.5))
+
+## Someone lying at p: along the step if there is one within reach, not across it and not inside it.
+func _laid(p: Vector3, seed_: float, was: Transform3D) -> Transform3D:
+	var c := _cell(p.x, p.z); var best := []; var least := 1.4
+	for i in [-1, 0, 1]: for j in [-1, 0, 1]: for e: Array in _ledge.get(c + Vector2i(i, j), []): var d := Vector2(e[0] - p.x, e[1] - p.z).length(); if d < least: least = d; best = e
+	if best.is_empty(): return was
+	var y := Basis(Vector3.UP, best[3] + (PI * 0.5 if fposmod(seed_ * 7.0, 1.0) < 0.5 else -PI * 0.5) + 0.3 * sin(seed_ * 40.0)); var wall := Basis(Vector3.UP, best[3]).x; var off := clampf(wall.dot(p - Vector3(best[0], p.y, best[1])), -0.5, 0.5) + 0.5 * sin(seed_ * 90.0)
+	return Transform3D(y * Basis(Vector3.RIGHT, PI * 0.5), Vector3(best[0], best[2] + 0.22 + 0.1 * fposmod(seed_ * 13.0, 1.0), best[1]) + wall * off - y.z * 0.9)
+
+func _lying() -> void:
+	if _guard == "": return
+	var men := b.men; var n := b._dead.instance_count
+	while _buried != b._di: var x := b._dead.get_instance_transform(_buried); b._dead.set_instance_transform(_buried, _laid(x.origin, fposmod(_buried * 0.618, 1.0), x)); _buried = (_buried + 1) % n
+	for h in men.hands.size():      # who is carried lies on his back, not on his face
+		if men.hands[h].full and men.hands[h].bearer: var x := b._bear.get_instance_transform(h * 2 + 1); if x.basis.z.y > 0.0: b._bear.set_instance_transform(h * 2 + 1, x * Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO))
+	for i: int in _flat:
+		if men.state[i] == Garrison.DOWN: b._men.set_instance_transform(i, _laid(men.pos[i], fposmod(i * 0.618, 1.0), b._men.get_instance_transform(i)))
+		elif men.state[i] == Garrison.POST and men.why[i] == Garrison.HURT:      # at the aid post: on his back, hands on the wound
+			var y := Basis(Vector3.UP, i * 0.618 * TAU); var q := men.pos[i]; b._men.set_instance_transform(i, Transform3D(y * Basis(Vector3.RIGHT, PI * 0.5), Vector3(q.x, b.land.ground(q.x, q.z) + 0.24, q.z) - y.z * 0.9))
+
 func _process(_d: float) -> void:            # a child of the battle: runs after its step
-	_step(); _gunners(); var dt := b.clock - _t; if dt <= 0.0: return
+	_step(); _gunners(); _lying(); var dt := b.clock - _t; if dt <= 0.0: return
 	_t = b.clock; var men := b.men; var k := 1.0 - exp(-10.0 * dt); var pos := men.pos; var st := men.state
 	var cool := men.cool; var post := men.post; var posts := men.posts; var why := men.why; var calm := exp(-9.0 * dt); var lower := dt / 5.0
+	_flat.clear()
 	for i in M:
+		if st[i] == Garrison.DOWN: _flat.append(i)
 		if st[i] == Garrison.NONE or st[i] == Garrison.DOWN: continue
 		var j := i * 4; var v := _data[j + 1]; var kick := fposmod(_data[j + 3], 1.0) * calm; var up := fposmod(_data[j + 2], 4.0); var job := 0.0      # up: 1 and more = just fired, sinks for 5 s
 		if cool[i] > _cool[i] + 0.3: kick = 0.49; up = 2.0
@@ -153,6 +180,7 @@ func _process(_d: float) -> void:            # a child of the battle: runs after
 		if job_ < 0: _low[i] = move_toward(_low[i], float(sink), dt * (2.2 if sink else 3.5))
 		if st[i] == Garrison.POST and post[i] >= 0 and posts[post[i]].gun >= 0: job = 2.0; up = 1.0
 		if job == 2.0: var g := posts[post[i]].gun; kick = maxf(kick, 0.12 + 0.2 * fposmod(b.clock * 37.0 + i * 0.61, 1.0)) if men.ammo[g] < _ammo[g] else kick; _ammo[g] = men.ammo[g]
+		if st[i] == Garrison.POST and why[i] == Garrison.HURT: _flat.append(i); job = 3.0; up = 0.0; kick = 0.0; _low[i] = 0.0
 		_data[j + 2] = minf(up, 2.0) + floorf(_low[i] * 40.0) * 4.0; _data[j + 3] = job + kick
 		if st[i] != Garrison.GO and v == 0.0: _was[i] = pos[i]; continue
 		var e := pos[i] - _was[i]; _was[i] = pos[i]; var gone := sqrt(e.x * e.x + e.z * e.z)
