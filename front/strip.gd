@@ -8,6 +8,7 @@ func _draw() -> void:
 		var h := b.men.held[k]
 		for l in Defence.LINES - 1:
 			var r := Rect2(k * 28, l * 20, 26, 17); var c := Color(0.55, 0.12, 0.10, 0.85) if l < h else Color(0.42, 0.50, 0.33, 0.9)
+			if l >= h: c = c.lerp(Color(0.92, 0.48, 0.08, 0.95), clampf((0.75 - b.men.nerve_at(l, k)) / 0.65, 0.0, 1.0))      # the more frightened, the more orange
 			if l == h - 1 and b.men.push[k] >= 0.0 and fposmod(b.clock * 2.0, 1.0) < 0.5: c = Color(0.95, 0.80, 0.35)
 			draw_rect(r, c); var n: int = b.men.by[l][k].reduce(func(a, o): return a + int(b.men.posts[o].man >= 0), 0)
 			if l >= h or n > 0: draw_string(ThemeDB.fallback_font, r.position + Vector2(0, 14), str(n), HORIZONTAL_ALIGNMENT_CENTER, 26, 13, Color(1, 1, 1, 0.9))

@@ -10,6 +10,8 @@ var t0 := 0
 var shooting := false
 var stood := 0      # frames a Warrior stood waiting, and how many of them in plain sight
 var bare := 0
+var crowd := 0      # most squads running at once
+var full := 0       # most men there ever were
 func _mid(a: PackedFloat32Array) -> float: var b := Array(a); b.sort(); return b[b.size() / 2]
 func _film(e: Array) -> void:
 	var f := m.fight; var x := Garrison.mid(e[2]); var l: int = maxi(e[3] - 1, 0) if e[1] == "back" else e[3]; m.cam.focus = Vector3(x, 0, (m.plan.z_at(l, x) + m.plan.z_at(mini(l + 1, Garrison.LAST), x)) * 0.5); m.cam.dist = 100.0; m.cam._place(1.0)
@@ -25,9 +27,10 @@ func _ready() -> void: m = get_parent(); secs = float(m.arg("secs", "300")); t0 
 func _process(d: float) -> void:
 	var f := m.fight; if not f.horde.vis.is_empty(): for w in f.leaders: if w.alive and w.forward: stood += 1; var c := m.land.cell_of(w.pos); bare += int(f.horde.vis[c.y * Field.GW + c.x] != 0)
 	frames += 1; ms += d; worst = maxf(worst, d)
+	crowd = maxi(crowd, f.men.running()); if frames % 30 == 0: full = maxi(full, f.men.count())
 	if f.clock >= next:
 		next += 20.0; var h := f.horde; var w := []; for q in 4: w.append("%d/%d" % [h.waiting(q), h.led(q)])
-		print("FIGHT %3d | men %d dead %d | bugs %d lying %d killed %d through %d | held %s | cover/led %s rushes %d | %.1f ms worst %.0f" % [f.clock, f.men.count(), f.men.lost_men, h.alive(), h.out[5], h.killed(), h.leaked(), "".join(Array(f.men.held).map(func(x): return str(x))), " ".join(w), f.rushes, 1000.0 * ms / frames, 1000 * worst]); worst = 0.0; ms = 0.0; frames = 0
+		print("FIGHT %3d | men %d dead %d | bugs %d lying %d killed %d through %d | held %s | cover/led %s rushes %d | shaken %d ran %d | mortars %d guns %d | %.1f ms worst %.0f" % [f.clock, f.men.count(), f.men.lost_men, h.alive(), h.out[5], h.killed(), h.leaked(), "".join(Array(f.men.held).map(func(x): return str(x))), " ".join(w), f.rushes, f.men.shaky(), f.men.running(), f.men.at_work(false), f.men.at_work(true), 1000.0 * ms / frames, 1000 * worst]); worst = 0.0; ms = 0.0; frames = 0
 	if not shooting and m.arg("shots", "") == "wait":
 		for q in 4: if f.horde.waiting(q) > 700 and f.leaders[q].forward and not shooting: shooting = true; _film([f.clock, "wait", Garrison.sec_of(f.leaders[q].pos.x), 0, q])
 	elif not shooting and m.arg("shots", "") != "":
@@ -40,4 +43,5 @@ func _process(d: float) -> void:
 		var g := f.men; print("FIGHT rear land %d: %s | squads %d, strength %d, camp %d | guns: rounds left lowest %d, middle %d; ran dry %d of %d, %d s in all, held their fire to save rounds %d s" % [Front.number, g.did, g.teams.filter(func(t): return t.men.size() > 0).size(), g.strength(), g.in_camp(), Array(g.ammo).min(), _mid(g.ammo), Array(g.dry).filter(func(x): return x > 0.0).size(), g.dry.size(), Array(g.dry).reduce(func(a, x): return a + x, 0.0), g.thrift])
 		var per := {}; for u in g.plan.guns.size(): var w := "line %d" % (g.plan.guns[u].line + 1) if g.plan.guns[u].fort < 0 else "strongpoint %d" % (g.plan.guns[u].fort + 1); per[w] = per.get(w, []) + [int(g.spent[u] / 100.0)]
 		print("FIGHT rounds land %d, hundreds each gun fired: " % Front.number, " | ".join(per.keys().map(func(w): per[w].sort(); return "%s %s" % [w, per[w]])), " | forward dumps ", Array(g.stock), " | strongpoint stores ", Array(g.cellar))
+		print("FIGHT nerve land %d: ran %d, rallied %d, ran again %d, most at once %d | crews: men lost %d, wiped out %d, pulled back %d | most places used %d of %d | runs %s" % [Front.number, g.did["squads ran"], g.did.rallied, g.did["ran again"], crowd, g.did["crewmen lost"], g.did["crews wiped out"], g.did["crews pulled back"], full, Garrison.MAX, " ".join(g.fled.map(func(e): return "%d:%d/%d(%d)" % [e[0], e[2] + 1, e[3] + 1, e[4]]))])
 		print("FIGHT log ", " ".join(by)); get_tree().quit()

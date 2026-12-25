@@ -1,7 +1,7 @@
 class_name Battle extends Node3D
 ## The swarm against the Guard on the new ground. Nobody commands it. Numbers are ours.
 
-var inflow := 2700.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
+var inflow := 2600.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
 const LEADERS := 4
 const RANGE := 105.0
 const HP := 260.0
@@ -27,6 +27,8 @@ var leaders: Array[Dictionary] = []
 var paused := false
 var rate := 1.0
 var fixed := 0.0
+var nervy := 1.0
+var fear := true                 # for tests: nobody loses his nerve
 var idle := false                # for tests: nobody carries anything
 var belt := 0.0                  # for tests: rounds beside each gun, 0 = as usual
 var rushes := 0
@@ -87,7 +89,7 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 			var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = b[2]; mi.mesh = x; mi.material_override = iron; mi.position = b[1]; b[0].add_child(mi)
 	for b in plan.artillery.size() / 4: _bats.append({"cool": rng.randf_range(4.0, SALVO_EVERY), "x": (plan.artillery[b * 4].x + plan.artillery[b * 4 + 3].x) * 0.5, "first": b * 4})
 	men = Garrison.new(); if belt > 0.0: men.belt = belt
-	men.setup(self, land, plan); men.idle = idle
+	men.setup(self, land, plan); men.idle = idle; men.fear = fear; men.nervy = nervy
 	_bear = _multi(Shapes.guard(), men.hands.size() * 2, "res://shaders/guard.gdshader"); _load = _boxes(Vector3(0.62, 0.42, 0.40), Color(0.22, 0.24, 0.13), men.hands.size()); _poles = _boxes(Vector3(0.62, 0.05, 2.0), Color(0.42, 0.40, 0.33), men.hands.size())
 	for y in plan.bays:
 		if y.kind == "ammo": var t := (y.b - y.a).normalized(); for a in 12: var q := y.mid + t * (a % 6 - 2.5) * 1.25 + y.out * 1.35; _heaps.append(Transform3D(Basis(Vector3.UP, -t.angle()), Vector3(q.x, land.ground(y.mid.x, y.mid.y) + 0.4 + a / 6 * 0.75, q.y)))
@@ -152,6 +154,12 @@ func tell(what: String, k: int, l: int) -> void:
 	_say(s + {"back": "falls back to the %s", "forward": "goes forward to retake the %s", "taken": "has retaken the %s", "failed": "fails to retake the %s", "broken": "is gone: %s"}[what] % line)
 func tell_ammo(what: String, k: int) -> void:
 	_say("Sector %d: a machine gun is out of ammunition" % (k + 1) if what == "gun" else "Sector %d: the ammunition dump is lost" % (k + 1) if what == "dump" else "Strongpoint %d is out of ammunition" % (k + 1))
+var _told := {}
+func tell_nerve(what: String, k: int) -> void:
+	if clock - _told.get(what + str(k), -99.0) < 12.0: return
+	_told[what + str(k)] = clock; _say("Sector %d: " % (k + 1) + ("a squad breaks and runs" if what == "ran" else "a squad has rallied"))
+func tell_crew(what: String, n: int, c: Garrison.Crew) -> void:
+	_say(("Battery %d: a gun crew is dead" % ((n - plan.mortars.size()) / 4 + 1) if c.field else "Sector %d: a mortar crew is dead" % (c.sec + 1)) if what == "dead" else "Sector %d: a mortar crew leaves its pit" % (c.sec + 1))
 func _say(s: String) -> void:
 	news.append("%d:%02d  " % [int(clock) / 60, int(clock) % 60] + s)
 	if news.size() > 6: news.pop_front()
@@ -188,9 +196,10 @@ func _safe(x: float, z: float) -> bool:      # no shells on a trench our men are
 	return z < plan.z_at(mini(h, Garrison.LAST), clampf(x, -439, 439)) - (14.0 if h < Garrison.LAST else 32.0)
 
 func _mortars(dt: float) -> void:
-	for t in _tubes:
-		t.cool -= dt; if t.cool > 0.0: continue
-		t.cool = TUBE_EVERY * rng.randf_range(0.8, 1.2); var best := 7.0; var cell := -1
+	for q in _tubes.size():
+		var t: Dictionary = _tubes[q]; t.cool -= dt; if t.cool > 0.0: continue
+		var hands := men.serving(q); if hands == 0: t.cool = 1.0; t.cell = -1; continue
+		t.cool = 2.0 / hands * TUBE_EVERY * rng.randf_range(0.8, 1.2); var best := 7.0; var cell := -1
 		for n in 26:                            # what the men report: crowds in the open, or in a trench they have lost
 			var x := clampf(t.pos.x + rng.randf_range(-230, 230), -436, 436); var k := Garrison.sec_of(x); var z := plan.z_at(mini(men.held[k], Garrison.LAST), x) - rng.randf_range(15, 150)
 			if not _safe(x, z): continue
@@ -213,6 +222,8 @@ func _batteries(dt: float) -> void:
 		_bl.set_instance_transform(_bi, Transform3D(Basis(), at)); _bl.set_instance_custom_data(_bi, Color(clock, 5.0, rng.randf(), 1.2)); _bi = (_bi + 1) % 160
 	for b in _bats:
 		b.cool -= dt; if b.cool > 0.0: continue
+		var ready := []; for g in 4: if rng.randf() * 3.0 < men.serving(plan.mortars.size() + b.first + g): ready.append(g)      # with fewer hands a gun misses some of the salvoes
+		if ready.is_empty(): b.cool = 2.0; continue
 		b.cool = SALVO_EVERY * rng.randf_range(0.85, 1.15); var best := 40.0; var at := Vector2.INF; var seen := true
 		for n in 40:
 			var x := clampf(b.x + rng.randf_range(-260, 260), -432, 432); var z := hold_z(x) - rng.randf_range(35, 210); var v := 0.0; var c := int((z + 500) / 8) * Horde.CW + int((x + 450) / 8)
@@ -226,7 +237,7 @@ func _batteries(dt: float) -> void:
 				if low > best: best = low; at = Vector2(x, z)
 			if at == Vector2.INF: continue
 		fired[int(not seen)] += 1
-		for g in 4:
+		for g: int in ready:
 			var p := at + Vector2((g - 1.5) * 13.0 + rng.randf_range(-6, 6), rng.randf_range(-9, 9)); var wait := g * 0.25 + rng.randf() * 0.15; _cues.append([clock + wait, b.first + g])
 			if _safe(p.x, p.y + 10.0): shell(Vector3(p.x, 0, p.y), FIELD_R, FLIGHT + wait, false)
 
@@ -307,6 +318,6 @@ func _process(delta: float) -> void:
 func hottest() -> Vector3:
 	var best := -1.0; var at := Vector3.ZERO
 	for k in Garrison.SECS:
-		var h := mini(men.held[k], Garrison.LAST); var v: float = men.bugs[h][k] + (120.0 if men.push[k] >= 0.0 else 0.0) + (150.0 if clock - men.fell[k] < 15.0 else 0.0); var x := Garrison.mid(k)
+		var h := mini(men.held[k], Garrison.LAST); var v: float = men.bugs[h][k] + (120.0 if men.push[k] >= 0.0 else 0.0) + (150.0 if clock - men.fell[k] < 15.0 else 0.0) + (150.0 if men.fled.any(func(e: Array) -> bool: return e[2] == k and clock - e[0] < 12.0) else 0.0); var x := Garrison.mid(k)
 		if v > best: best = v; at = Vector3(x, 0, plan.z_at(h, x) - 6.0)
 	return at

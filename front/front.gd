@@ -21,7 +21,7 @@ func arg(n: String, def: String) -> String:
 func _ready() -> void:
 	Main.sky(self, arg("shadows", "1") == "1")
 	ui = CanvasLayer.new(); add_child(ui)
-	info = _label(Control.PRESET_TOP_LEFT, Vector2(16, 12)); help = _label(Control.PRESET_BOTTOM_LEFT, Vector2(16, -112)); info.text = "The Guard is choosing its ground..."
+	info = _label(Control.PRESET_TOP_LEFT, Vector2(16, 12)); help = _label(Control.PRESET_BOTTOM_LEFT, Vector2(16, -136)); info.text = "The Guard is choosing its ground..."
 	cam = FlyCam.new(); cam.ground = func(_x: float, _z: float) -> float: return 0.0
 	cam.trench_z = func(_x: float) -> float: return 0.0
 	add_child(cam); cam.make_current(); cam.set_process(false)
@@ -32,7 +32,7 @@ func _ready() -> void:
 	plan = Defence.new(); plan.plan(land); var t2 := Time.get_ticks_msec(); land.show_ground(); land.show_trees(); _build(); took = Time.get_ticks_msec() - t; print("FRONT times land %d plan %d show %d ms" % [t1 - t, t2 - t1, took - (t2 - t)])
 	cam.ground = land.ground; cam.trench_z = func(x: float) -> float: return plan.z_at(0, x)
 	cam.far_out = 700.0; cam.rear = 880.0; cam.set_tactical(true); overview(); cam._place(1.0); cam.set_process(true); _overlay(); show_view(0); _battle()
-	help.text = "Left click a shell (test tool)   - / + smaller or bigger flood   J where the fighting is worst   V gun cover / mortars / off\nN another land   R again   L the two-trench test   Space pause   T speed   H hide text\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera\nTop right: men in each sector; the line under them is ammunition, red when short"
+	help.text = "Left click a shell (test tool)   - / + smaller or bigger flood   J where the fighting is worst   V gun cover / mortars / off\nN another land   R again   L the two-trench test   Space pause   T speed   H hide text\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera\nTop right: men in each sector; the line under them is ammunition, red when short\nA sector turns from green to orange as its men lose their nerve"
 	var tst := arg("test", ""); if tst != "": add_child((load("res://tests/%s.gd" % tst) as GDScript).new())
 
 func overview() -> void: cam.set_tactical(true); cam.focus = Vector3(0, 0, -140); cam.dist = 400.0; cam.turn = 0.0
@@ -51,7 +51,7 @@ func _solid(c: Color, rough := 0.9) -> StandardMaterial3D: var m := StandardMate
 func _cube(s: Vector3) -> BoxMesh: var b := BoxMesh.new(); b.size = s; return b
 
 func _build() -> void:
-	var masts: Array[Transform3D] = []; var men: Array[Transform3D] = []; var bags: Array[Transform3D] = []; var posts: Array[Transform3D] = []; var strands: Array[Transform3D] = []; var tubes: Array[Transform3D] = []; var crates: Array[Transform3D] = []; var cut: Array[Transform3D] = []
+	var masts: Array[Transform3D] = []; var bags: Array[Transform3D] = []; var posts: Array[Transform3D] = []; var strands: Array[Transform3D] = []; var tubes: Array[Transform3D] = []; var crates: Array[Transform3D] = []; var cut: Array[Transform3D] = []
 	for g in plan.guns:
 		if g.fort >= 0: continue
 		var gp := Vector3(g.pos.x, g.pos.y, g.pos.z)
@@ -62,10 +62,9 @@ func _build() -> void:
 		masts.append(Transform3D(Basis(), plan.at(f.c, 4.5)))
 		for a in Defence.PITS * 2: var y := a * TAU / Defence.PITS / 2.0; bags.append(Transform3D(Basis(Vector3.UP, -y).scaled_local(Vector3(1.35, 1, 1)), plan.at(f.c + Vector2(sin(y), -cos(y)) * 6.2, 0.45 if a % 2 else 0.05)))      # low where a gun can stand
 	for m in plan.mortars:
-		for a: float in [-1.3, 1.3]: tubes.append(Transform3D(Basis(Vector3.RIGHT, -0.5), plan.at(Vector2(m.x + a, m.z), 0.7))); men.append(Transform3D(Basis(Vector3.UP, a), plan.at(Vector2(m.x + a, m.z + 1.2))))
+		for a: float in [-1.3, 1.3]: tubes.append(Transform3D(Basis(Vector3.RIGHT, -0.5), plan.at(Vector2(m.x + a, m.z), 0.7)))
 		for a in 4: crates.append(Transform3D(Basis(Vector3.UP, a), plan.at(Vector2(m.x + a - 1.5, m.z + 5.5), 0.3)))
 	for m in plan.artillery:
-		for a: Array in [[-1.7, 1.2, 0.3], [1.6, 0.8, -0.4], [0.7, 3.2, 0.2]]: men.append(Transform3D(Basis(Vector3.UP, a[2]), plan.at(Vector2(m.x + a[0], m.z + a[1]))))
 		for a in 3: crates.append(Transform3D(Basis(Vector3.UP, a), plan.at(Vector2(m.x + a * 1.1 - 1.1, m.z + 5.2), 0.3)))
 	var heaps: Array[Transform3D] = []; var canvas: Array[Transform3D] = []
 	var roofs: Array[Transform3D] = []; var cloth: Array[Transform3D] = []; var doors: Array[Transform3D] = []
@@ -88,7 +87,6 @@ func _build() -> void:
 				for h: float in [-0.25, 0.1, 0.45]:
 					var u := a + Vector3(0, h, 0); var v := b + Vector3(0, h * 0.6 + 0.1, 0); strands.append(Transform3D(Basis.looking_at((v - u).normalized()).scaled_local(Vector3(1, 1, u.distance_to(v))), (u + v) * 0.5))
 	for s in plan.stumps: cut.append(Transform3D(Basis(Vector3.UP, s.x), plan.at(Vector2(s.x, s.z), 0.2)))
-	_put(Shapes.guard(), Shapes.mat("res://shaders/guard.gdshader"), men)
 	var iron := _solid(Color(0.05, 0.05, 0.055), 0.4); var wood := _solid(Color(0.13, 0.095, 0.065))
 	_put(_cube(Vector3(1.4, 1.1, 0.7)), _solid(Color(0.30, 0.25, 0.17)), bags); _put(_cube(Vector3(0.3, 0.3, 1.9)), iron, tubes)
 	_put(_cube(Vector3(4.2, 0.28, 4.6)), wood, roofs); _put(_cube(Vector3(6.0, 0.08, 4.6)), _solid(Color(0.42, 0.39, 0.30)), cloth); _put(_cube(Vector3(1.3, 1.5, 0.5)), _solid(Color(0.02, 0.018, 0.015)), doors)
@@ -115,13 +113,13 @@ func _overlay() -> void:
 
 var note := ""
 func _battle() -> void:
-	fight = Battle.new(); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.belt = float(arg("belt", "0")); fight.idle = arg("idle", "") != ""; fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
+	fight = Battle.new(); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.belt = float(arg("belt", "0")); fight.idle = arg("idle", "") != ""; fight.fear = arg("fear", "1") == "1"; fight.nervy = float(arg("nervy", "1")); fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
 	strip = Strip.new(fight); strip.set_anchors_preset(Control.PRESET_TOP_RIGHT); strip.position += Vector2(-352, 14); ui.add_child(strip)
 	news = _label(Control.PRESET_TOP_RIGHT, Vector2(-392, 122)); news.add_theme_font_size_override("font_size", 14)
 
 func _process(_d: float) -> void:
 	if fight == null: return
-	var m := fight.men; info.text = "%d:%02d%s\nGuardsmen  %d     fallen  %d\nSquads resting  %d     men in camp  %d     wounded  %d\nMachine guns empty  %d     low  %d\nBugs  %d     killed  %d\nThrough the last line  %d\nFlood  %d a second%s" % [int(fight.clock) / 60, int(fight.clock) % 60, "  PAUSED" if fight.paused else ("  x%d" % int(fight.rate) if fight.rate > 1.0 else ""), m.strength(), m.lost_men, m.teams.reduce(func(a, t): return a + int(t.resting), 0), m.in_camp(), m.wounded(), m.short(0.001), m.short(0.25), fight.horde.alive(), fight.horde.killed(), fight.horde.leaked(), fight.inflow, note]
+	var m := fight.men; info.text = "%d:%02d%s\nGuardsmen  %d     fallen  %d\nSquads resting  %d     men in camp  %d     wounded  %d\nSquads shaken  %d     running  %d\nMachine guns empty  %d     low  %d\nMortars firing  %d of %d     field guns  %d of %d\nBugs  %d     killed  %d\nThrough the last line  %d\nFlood  %d a second%s" % [int(fight.clock) / 60, int(fight.clock) % 60, "  PAUSED" if fight.paused else ("  x%d" % int(fight.rate) if fight.rate > 1.0 else ""), m.strength(), m.lost_men, m.teams.reduce(func(a, t): return a + int(t.resting), 0), m.in_camp(), m.wounded(), m.shaky(), m.running(), m.short(0.001), m.short(0.25), m.at_work(false), plan.mortars.size(), m.at_work(true), plan.artillery.size(), fight.horde.alive(), fight.horde.killed(), fight.horde.leaked(), fight.inflow, note]
 	news.text = "\n".join(fight.news)
 
 func _unhandled_input(e: InputEvent) -> void:
