@@ -5,7 +5,7 @@ func _ready() -> void:
 	f.paused = true; m.info.visible = false; m.help.visible = false; m.news.visible = false; m.strip.visible = false; var g := f.men
 	var plain := Shapes.mat("res://shaders/xeno.gdshader"); plain.set_shader_parameter("tint", 0.0); var fine := f.horde.material_override; var men := []; var old := load("res://shaders/guard.gdshader"); var new: Shader = load("res://shaders/%s.gdshader" % ("trooper" if m.arg("guard", Looks.GUARD) in Art.MEN else "man"))
 	for n: Node in f.get_children() + m.get_children(): if n is MultiMeshInstance3D and n.material_override is ShaderMaterial and n.material_override.shader == new: men.append(n)
-	var crowd: Crowd = f.find_children("*", "Crowd", true, false)[0]; crowd.visible = false
+	f.find_children("*", "Looks", true, false)[0]._worn.clear(); var crowd: Crowd = f.find_children("*", "Crowd", true, false)[0]; crowd.visible = false
 	# the man with the most bugs 12 to 45 m in front of him, and the bugs there
 	var best := -1; var at := Vector3.ZERO; var front := Vector3.ZERO; var most := -1; var under := Vector3.ZERO
 	for i in range(0, Garrison.MAX, 3):

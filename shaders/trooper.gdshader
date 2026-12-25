@@ -20,6 +20,12 @@ void leg(vec2 f, float hy, out float th, out float sh){
 mat3 tip(mat3 m, float a){ m[0].zy=turn(m[0].zy,a); m[1].zy=turn(m[1].zy,a); m[2].zy=turn(m[2].zy,a); return m; }
 vec3 yaw3(vec3 v, float w){ float c=cos(w), q=sin(w); return vec3(c*v.x+q*v.z,v.y,-q*v.x+c*v.z); }
 mat3 yaw(mat3 m, float w){ return mat3(yaw3(m[0],w),yaw3(m[1],w),yaw3(m[2],w)); }
+// Arms, as in art/guard.py: shoulder, hand and where the elbow points when aiming; right, then left. UV2.y of an arm: 0 right upper, 1 right fore, 2 left upper, 3 left fore.
+const vec3 SHOULDER[2]={vec3(0.235,1.40,0.0),vec3(-0.235,1.40,0.0)}, HAND[2]={vec3(0.105,1.290,-0.205),vec3(0.085,1.335,-0.46)}, POLE[2]={vec3(0.55,-1.0,0.25),vec3(-0.45,-1.0,0.10)}; const float BONE=0.30;
+void bend(vec3 sh, vec3 h, vec3 pole, out vec3 e, out mat3 u, out mat3 f){      // elbow, and how upper arm and forearm lie
+	vec3 d=h-sh; float l=clamp(length(d),0.12,2.0*BONE-0.003); d=normalize(d); vec3 p=normalize(pole-dot(pole,d)*d), n=cross(d,p); e=sh+d*l*0.5+p*sqrt(BONE*BONE-l*l*0.25);
+	vec3 a=normalize(e-sh), b=normalize(sh+d*l-e); u=mat3(a,n,cross(a,n)); f=mat3(b,n,cross(b,n));
+}
 void vertex(){
 	float s=INSTANCE_CUSTOM.x*40.0, up=step(INSTANCE_CUSTOM.w,0.01), ph=t*1.45+s, v=4.0*INSTANCE_CUSTOM.y, aim=1.0-INSTANCE_CUSTOM.y, job=0.0, kick=0.0;
 	at=VERTEX; float along=mod(UV2.y,4.0), flip=UV2.y>3.5?-1.0:1.0; mat3 r=mat3(1.0);
@@ -38,18 +44,23 @@ void vertex(){
 	} else {
 		float lean=run*0.16+go*0.05;
 		if(part>3.5&&part<4.5){      // the skirt is pushed by whichever thigh is behind it, and blows about a little
-			float th,sh; leg(foot(ph+(VERTEX.x>0.0?0.5:0.0),v,go),hy,th,sh); float push=-sin(th)*0.34*go;
+			float th,sh; leg(foot(ph+(VERTEX.x>0.0?0.5:0.0),v,go),hy,th,sh); float push=-sin(th)*(th>0.0?0.56:0.36)*go;
 			float front=smoothstep(0.05,-0.12,at.z); push=mix(max(push,-0.02),min(push,0.02),front);
-			VERTEX.z+=along*(push*smoothstep(0.0,0.12,abs(at.x))+(0.10*run+0.05*go)*(1.0-front)+0.012*sin(t*1.7+s+at.x*9.0)*up);
-			VERTEX.y+=along*along*abs(push)*0.25;
+			VERTEX.z+=along*(push*smoothstep(0.0,0.05,abs(at.x))+(0.10*run+0.05*go)*(1.0-front)+0.012*sin(t*1.7+s+at.x*9.0)*up);
+			VERTEX.y+=along*along*abs(push)*0.32;
 		}
-		if(part>2.5&&part<3.5||part>5.5){     // arms and gun turn about the shoulders
-			float low=1.0-aim; vec2 p=vec2(0.0,1.40);
-			if(job==1.0){ if(part>5.5) VERTEX=vec3(0.0,1.1,0.0); VERTEX.x*=1.0+0.9*smoothstep(-0.05,-0.3,at.z)*(part<5.5?1.0:0.0); low=1.55; }
-			else if(job==2.0) low=0.12; if(up<0.5) low=2.15;
-			float a=-0.62*low; VERTEX.zy=p+turn(vec2(VERTEX.z,VERTEX.y-p.y),a); r=tip(r,a);
-			if(job!=1.0){ float w=(up<0.5?0.5*fract(s)-0.1:0.75*low*step(job,0.5))+0.06*go*sin(ph*TAU_), c=cos(w), q=sin(w); VERTEX.xz=vec2(c*VERTEX.x+q*VERTEX.z,-q*VERTEX.x+c*VERTEX.z); r=yaw(r,w); VERTEX.z-=0.06*low; }
-			VERTEX.z+=kick*0.05; VERTEX.y+=kick*0.015;
+		if(part>2.5&&part<3.5||part>5.5){     // the gun turns about its butt; the arms reach from the shoulders to where the hands are wanted
+			float low=up<0.5?1.9:1.0-aim, a=-0.62*low, w=(up<0.5?0.5*fract(s)-0.1:0.75*low)+0.05*go*sin(ph*TAU_); vec3 butt=vec3(0.12,1.36,0.0), off=vec3(0.05,-0.04,-0.13)*min(low,1.0)+vec3(0.0,0.015,0.05)*kick; mat3 g=yaw(tip(mat3(1.0),a),w);
+			if(part>5.5){ VERTEX=job>0.5?vec3(0.0,1.1,0.0):butt+g*(VERTEX-butt)+off; r=g*r; }
+			else {
+				int q=along>1.5?1:0; float side=q==0?1.0:-1.0; vec3 sh=SHOULDER[q], h=butt+g*(HAND[q]-butt)+off, pole=POLE[q], e0, e1; mat3 u0, f0, u1, f1;
+				if(job==1.0||job==4.0){ h=vec3(side*0.31,0.83,job==1.0?0.13:-0.13); pole=vec3(side*0.4,0.0,1.0); }      // stretcher: in front, behind
+				else if(job==2.0) h=vec3(side*0.09,1.22,-0.42+0.02*kick);
+				else if(job==3.0) h=vec3(side*0.05,1.12,-0.19);
+				else if(up<0.5&&q==1) h=INSTANCE_CUSTOM.w<0.5?vec3(-0.04,1.10,-0.19):vec3(-0.60,1.10+0.55*fract(s*2.3),0.06);      // wounded: held to the belly; dead: flung out
+				bend(SHOULDER[q],HAND[q],POLE[q],e0,u0,f0); bend(sh,h,pole,e1,u1,f1);
+				if(mod(along,2.0)<0.5){ r=u1*transpose(u0); VERTEX=sh+r*(VERTEX-sh); } else { r=f1*transpose(f0); VERTEX=e1+r*(VERTEX-e0); }
+			}
 		}
 		if(part>4.5&&part<5.5){ float w=(1.0-aim)*(0.35*sin(t*0.5+s)+0.15*sin(t*0.23+s*1.7))*up*(1.0-go*0.6), c=cos(w), q=sin(w); VERTEX.xz=vec2(c*VERTEX.x+q*VERTEX.z,-q*VERTEX.x+c*VERTEX.z); r=yaw(r,w); }
 		else if(up>0.5&&go<0.5) VERTEX.y+=0.006*sin(t*1.6+s)*smoothstep(1.0,1.4,at.y);      // breathes

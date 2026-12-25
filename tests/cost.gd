@@ -11,6 +11,7 @@ func _ready() -> void:
 	for v: Array in [["whole front", Vector3(0, 0, -140), 400.0], ["thickest crowd, 95 m off", thick, 95.0], ["thickest crowd, 25 m off", thick, 25.0]]:
 		m.cam.focus = v[1]; m.cam.dist = v[2]; m.cam._place(1.0); var sum := {}; var way := {}
 		for r in 3:
+			f.find_children("*", "Looks", true, false)[0]._step(); for e in men: e[2] = e[0].mesh if e[1].shader == e[3] else e[2]
 			for how: String in ["nothing", "plain", "bugs", "men", "both"]:
 				var b := how == "bugs" or how == "both"; crowd.visible = b; f.horde.visible = not b and how != "nothing"; f.horde.material_override = fine if b else plain
 				for e in men: var g := how == "men" or how == "both"; e[1].shader = e[3] if g else old; e[0].mesh = e[2] if g else body

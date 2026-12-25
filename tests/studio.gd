@@ -24,7 +24,7 @@ func pose(time: float, speed: float, blow: float, dead: float, aim: float, moves
 			if s[3] == "bugs":
 				var sc := 0.9 + 0.35 * seed_; x = x.translated(x.basis.z * run.z) if dead < 0.5 else x * Transform3D(Basis(Vector3.RIGHT, 2.6 + seed_), Vector3(0, 0.15, 0)); x.basis = x.basis * sc; mm.set_instance_transform(i, x); mm.set_instance_custom_data(i, Color(time * speed * 1.9 / sc + seed_ * 6.28, seed_, blow, dead))
 			else:
-				x = x.translated(-x.basis.z * run.z); mm.set_instance_transform(i, x if dead < 0.5 else x * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.25, 0))); mm.set_instance_custom_data(i, Color(seed_, 0, 0, dead)); feet.append_array([seed_ + time * speed / (1.0 + 0.32 * speed), speed, aim, 0.0])
+				x = x.translated(-x.basis.z * run.z); mm.set_instance_transform(i, x if dead < 0.5 else x * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.25, 0))); mm.set_instance_custom_data(i, Color(seed_, 0, 0, dead)); feet.append_array([seed_ + time * speed / (1.0 + 0.32 * speed), speed, aim, float(arg("job", "0"))])
 		if s[3] == "men": s[1].set_shader_parameter("feet", ImageTexture.create_from_image(Image.create_from_data(mm.instance_count, 1, false, Image.FORMAT_RGBAF, feet.to_byte_array()))); s[1].set_shader_parameter("has_feet", true); s[1].set_shader_parameter("t", time)
 func mat(what: String, n: String, step_ := "near") -> ShaderMaterial:
 	var m := ShaderMaterial.new(); if n == "now": m.shader = load("res://shaders/%s.gdshader" % ("xeno" if what == "bugs" else "guard")); m.set_shader_parameter("tint", 0.0); return m
@@ -50,7 +50,7 @@ func _ready() -> void:
 	var what := arg("what", "men"); var names: Array = NAMES[what]; if arg("only", "") != "": names = [arg("only", "")]
 	for shot in arg("shot", "close").split(","):
 		for c in get_children(): if c is MultiMeshInstance3D or c is Label3D: c.queue_free()
-		sets.clear(); var bug := what == "bugs"; var gap := 2.5 if bug else 1.5; var turn := {"close": 0.62, "side": PI * 0.5, "back": 2.6, "blow": 0.62, "run": PI * 0.5, "dead": 0.6}.get(shot, 0.0) as float
+		sets.clear(); var bug := what == "bugs"; var gap := 2.5 if bug else 1.5; var turn := {"close": 0.62, "side": PI * 0.5, "left": -PI * 0.5, "low": 0.62, "back": 2.6, "blow": 0.62, "run": PI * 0.5, "dead": 0.6}.get(shot, 0.0) as float
 		if bug: turn = -turn
 		for i in names.size():
 			var n: String = names[i]; var sculpt := n in Art.BUGS or n in Art.MEN; var step_ := arg("step", "middle" if shot == "far" and bug else "near"); var m := mat(what, n, step_); var x := (i - (names.size() - 1) * 0.5) * gap; if n == "now": what_now(what, i, names.size(), gap, turn, shot, m); continue

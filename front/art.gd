@@ -21,6 +21,10 @@ static func tris(n: String) -> int: return mesh(n).get_meta("tris")
 static func _tex(n: String) -> Texture2D:
 	var i := Image.load_from_file(ProjectSettings.globalize_path("res://art/out/%s.png" % n)); i.generate_mipmaps(); return ImageTexture.create_from_image(i)
 
+static var _skins := {}
+
 static func dress(n: String, m: ShaderMaterial, bug: bool) -> void:
-	m.shader = load("res://shaders/%s.gdshader" % ("gaunt" if bug else "trooper")); m.set_shader_parameter("skin", _tex(n + "_c")); m.set_shader_parameter("dirs", _tex(n + "_n"))
+	m.shader = load("res://shaders/%s.gdshader" % ("gaunt" if bug else "trooper")); 
+	if not _skins.has(n): _skins[n] = [_tex(n + "_c"), _tex(n + "_n")]
+	m.set_shader_parameter("skin", _skins[n][0]); m.set_shader_parameter("dirs", _skins[n][1])
 	if bug: m.set_shader_parameter("rig", PackedVector2Array(RIG.rig)); for k in ["reach", "shoulder", "neck", "lift"]: m.set_shader_parameter(k, RIG[k])

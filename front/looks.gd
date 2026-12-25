@@ -11,8 +11,12 @@ var _htex: ImageTexture
 var _t := 0.0
 const M := Garrison.MAX
 const GUARD := ""          # which figures of front/figures.gd; empty = the plain ones
-const BUG := ""
+const BUG := "hive"
 var crowd: Crowd
+var _worn: Array[MultiMeshInstance3D] = []
+var _guard := ""
+var _far := false
+const HIGH := 45.0           # m the camera is above the ground: from there on the men have fewer triangles
 var _cool := PackedFloat32Array()
 
 func setup(battle: Battle) -> void:
@@ -27,7 +31,7 @@ func _dress(guard: String, bug: String) -> void:
 		for n: Node in b.get_children() + b.get_parent().get_children():
 			if n is MultiMeshInstance3D and n.material_override is ShaderMaterial and n.material_override.shader == old: 
 				n.multimesh.mesh = mesh
-				if ours: Art.dress("guard_%s_near" % guard, n.material_override, false)
+				if ours: Art.dress("guard_%s_near" % guard, n.material_override, false); _worn.append(n); _guard = guard
 				else: n.material_override.shader = new
 	if bug in Art.BUGS:
 		var mats := []; var meshes := []
@@ -43,8 +47,15 @@ func _wear(mm: MultiMesh, tex: Texture2D) -> void:
 	for c in b.get_children():
 		if c is MultiMeshInstance3D and c.multimesh == mm: var m: ShaderMaterial = c.material_override; m.set_shader_parameter("feet", tex); m.set_shader_parameter("has_feet", true)
 
+## From high up nobody sees 1400 triangles on a man.
+func _step() -> void:
+	var cam := get_viewport().get_camera_3d(); if _worn.is_empty() or cam == null: return
+	var p := cam.global_position; var h := p.y - b.land.ground(p.x, p.z); var far := h > HIGH * (0.92 if _far else 1.0); if far == _far: return
+	_far = far; var n := "guard_%s_%s" % [_guard, "far" if far else "near"]
+	for w in _worn: w.multimesh.mesh = Art.mesh(n); Art.dress(n, w.material_override, false)
+
 func _process(_d: float) -> void:            # a child of the battle: runs after its step
-	var dt := b.clock - _t; if dt <= 0.0: return
+	_step(); var dt := b.clock - _t; if dt <= 0.0: return
 	_t = b.clock; var men := b.men; var k := 1.0 - exp(-10.0 * dt); var pos := men.pos; var st := men.state
 	var cool := men.cool; var post := men.post; var posts := men.posts; var why := men.why; var calm := exp(-9.0 * dt); var lower := dt / 5.0
 	for i in M:
@@ -61,6 +72,6 @@ func _process(_d: float) -> void:            # a child of the battle: runs after
 		v += (gone / dt - v) * k; if v < 0.05: v = 0.0
 		_data[j + 1] = v; _data[j] = fposmod(_data[j] + gone / (1.0 + 0.32 * v), 1.0)      # the shader works out the same step length
 	for n in men.hands.size():
-		var h := men.hands[n]; var i := maxi(h.man, 0); _hdata[n * 8] = _data[i * 4] + 0.5; _hdata[n * 8 + 1] = _data[i * 4 + 1] if h.bearer else 0.0; _hdata[n * 8 + 3] = 1.0
+		var h := men.hands[n]; var i := maxi(h.man, 0); _hdata[n * 8] = _data[i * 4] + 0.5; _hdata[n * 8 + 1] = _data[i * 4 + 1] if h.bearer else 0.0; _hdata[n * 8 + 3] = 4.0; _hdata[n * 8 + 7] = 3.0
 		if h.man >= 0: _data[i * 4 + 3] = 1.0 if h.bearer else 0.0; _data[i * 4 + 2] = 0.0
 	_tex.update(_img(_data)); _htex.update(_img(_hdata))

@@ -100,7 +100,7 @@ def chunks(f, P, n=400000):
     return tuple(np.concatenate(x) for x in zip(*r)) if isinstance(r[0], tuple) else np.concatenate(r)
 
 # ---------- parts -> triangles
-def mesh_of(shapes, tris, vox, flat=0.0):
+def mesh_of(shapes, tris, vox, keep=False):
     lo = np.min([s.lo for s in shapes if not s.cut], 0) - vox; hi = np.max([s.hi for s in shapes if not s.cut], 0) + vox; n = np.ceil((hi - lo) / vox).astype(int) + 1
     g = np.stack(np.meshgrid(*[lo[i] + np.arange(n[i]) * vox for i in range(3)], indexing='ij'), -1).reshape(-1, 3)
     D = chunks(lambda p: field(shapes, p), g).reshape(n); v = openvdb.FloatGrid(1.0); v.copyFromArray(np.minimum(D, 0.99).astype(F)); pts, quads = v.convertToQuads(0.0)
@@ -116,7 +116,7 @@ def mesh_of(shapes, tris, vox, flat=0.0):
                 y = e.other_vert(x)
                 if y not in seen: seen.add(y); st.append(y)
         isl.append(il)
-    big = max(len(i) for i in isl); [bm.verts.remove(x) for i in isl if len(i) < big * 0.04 for x in i]; bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(me); bm.free()
+    big = max(len(i) for i in isl); [bm.verts.remove(x) for i in isl if len(i) < (30 if keep else big * 0.04) for x in i]; bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(me); bm.free()
     m = ob.modifiers.new('d', 'DECIMATE'); m.ratio = min(1.0, tris / max(len(me.polygons), 1)); dg = bpy.context.evaluated_depsgraph_get(); out = bpy.data.meshes.new_from_object(ob.evaluated_get(dg)); bpy.data.objects.remove(ob)
     return out
 
@@ -124,7 +124,7 @@ def build(parts, scale=1.0, vox=0.012):
     """parts: [name, shapes, part id, along (number or function of P), triangles, mirrored?, mirrored part id, texture share] -> one object with uvs"""
     obs = []
     for k, p in enumerate(parts):
-        me = mesh_of(p['shapes'], max(int(p['tris'] * scale), 4), p.get('vox', vox)); ob = bpy.data.objects.new(p['name'], me); bpy.context.scene.collection.objects.link(ob); a = me.attributes.new('part', 'INT', 'FACE'); a.data.foreach_set('value', [k] * len(me.polygons)); obs.append(ob)
+        me = mesh_of(p['shapes'], max(int(p['tris'] * scale), 4), p.get('vox', vox), p.get('keep', False)); ob = bpy.data.objects.new(p['name'], me); bpy.context.scene.collection.objects.link(ob); a = me.attributes.new('part', 'INT', 'FACE'); a.data.foreach_set('value', [k] * len(me.polygons)); obs.append(ob)
     for o in bpy.context.selected_objects: o.select_set(False)
     for o in obs: o.select_set(True)
     bpy.context.view_layer.objects.active = obs[0]; bpy.ops.object.join(); ob = obs[0]; me = ob.data
@@ -149,11 +149,11 @@ def bake(ob, parts, size, reach=0.05):
         u = ((b[1] - c[1]) * (X - c[0]) + (c[0] - b[0]) * (Y - c[1])) / den; v = ((c[1] - a[1]) * (X - c[0]) + (a[0] - c[0]) * (Y - c[1])) / den; w = 1 - u - v; ed = 0.75 * np.sqrt(((b - c) ** 2).sum() + 1) / abs(den); m = (u > -ed) & (v > -ed) & (w > -ed)
         inside = (u >= 0) & (v >= 0) & (w >= 0); m &= inside | (who[y0:y1 + 1, x0:x1 + 1] < 0); yy, xx = Y[m], X[m]; uu, vv, ww = u[m][:, None], v[m][:, None], w[m][:, None]
         who[yy, xx] = pi[t]; pos[yy, xx] = uu * co[vi[t, 0]] + vv * co[vi[t, 1]] + ww * co[vi[t, 2]]; nor[yy, xx] = uu * vn[vi[t, 0]] + vv * vn[vi[t, 1]] + ww * vn[vi[t, 2]]
-    alb = np.zeros((size, size, 4), F); ons = np.zeros((size, size, 3), F); every = [s for p in parts for s in p['shapes']]
+    alb = np.zeros((size, size, 4), F); ons = np.zeros((size, size, 3), F); still = [s for p in parts if not p.get('loose') for s in p['shapes']]      # what moves about throws no baked shade on the rest
     for k, p in enumerate(parts):
         sel = who == k
         if not sel.any(): continue
-        sh = p['shapes']; P = pos[sel]; N = nor[sel]; N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+        sh = p['shapes']; every = sh if p.get('loose') else still; P = pos[sel]; N = nor[sel]; N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
         def work(I):
             q, n = I[:, :3], I[:, 3:]; x = q + n * reach; go = np.zeros(len(q), F)
             for _ in range(16): d = field(sh, x); stepd = np.clip(d * 0.8, -0.02, 0.03); x = x - n * stepd[:, None]; go += stepd
