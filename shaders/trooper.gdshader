@@ -30,7 +30,7 @@ void vertex(){
 	float s=INSTANCE_CUSTOM.x*40.0, up=step(INSTANCE_CUSTOM.w,0.01), ph=t*1.45+s, v=4.0*INSTANCE_CUSTOM.y, aim=1.0-INSTANCE_CUSTOM.y, job=0.0, kick=0.0, low_=0.0, prog=0.0;      // low_: down on one knee; prog: what a gun crew's hands do, 0 at the shells 1 at the gun 2 over the ears
 	at=VERTEX; float along=mod(UV2.y,4.0), flip=UV2.y>3.5?-1.0:1.0; mat3 r=mat3(1.0);
 	if(has_feet){ vec4 f=texelFetch(feet,ivec2(INSTANCE_ID,0),0); ph=f.x; v=f.y; aim=smoothstep(0.0,1.0,mod(f.z,4.0)); low_=floor(f.z*0.25)/40.0; aim*=1.0-0.75*low_; job=floor(f.w); kick=fract(f.w)*2.0; }
-	if(job>5.5){ prog=v; v=0.0; aim=0.0; }
+	if(job>5.5&&job<8.5){ prog=v; v=0.0; aim=0.0; }
 	if(up<0.5){ aim=0.0; v=0.0; low_=0.0; }
 	float go=smoothstep(0.2,1.8,v)*up, bob=go*(-0.055+0.03*cos((ph-0.2)*2.0*TAU_+3.14159)), still=(1.0-go)*up, wide=still*mix(mix(0.03+0.09*fract(s*0.37),0.20+0.10*fract(s*0.73),max(aim,step(1.5,job)*step(job,2.5))),0.31,low_), run=smoothstep(2.6,5.0,v)*up, part=UV2.x;
 	bob-=0.776-sqrt(0.59-wide*wide)+0.325*low_; float hy=HIP+bob;      // feet apart, left one in front: the hips come down
@@ -61,6 +61,7 @@ void vertex(){
 				if(job==1.0||job==4.0){ h=vec3(side*0.31,0.83,job==1.0?0.13:-0.13); pole=vec3(side*0.4,0.0,1.0); }      // stretcher: in front, behind
 				else if(job==2.0) h=vec3(side*0.09,1.22,-0.42+0.02*kick);
 				else if(job==3.0) h=vec3(side*0.05,1.12,-0.19);
+				else if(job==9.0){ h=q==0?vec3(0.38,1.53,-0.30):vec3(0.15,1.47,-0.36); pole=q==0?vec3(1.0,-0.7,0.1):vec3(-0.5,-1.0,-0.2); }      // a machine gun on his shoulder
 				else if(job>5.5){      // gun crews: 6 mortar, 7 field gun loader, 8 field gun layer
 					vec3 lo=job==8.0?vec3(side*0.13,1.22,-0.40):vec3(side*0.10,0.86,-0.38), hi=job==6.0?vec3(side*0.07,1.50,-0.50):(job==7.0?vec3(side*0.09,1.12,-0.55):lo);
 					h=mix(mix(lo,hi,clamp(prog,0.0,1.0)),vec3(side*0.17,1.60,-0.03),clamp(prog-1.0,0.0,1.0)); pole=vec3(side*0.8,-0.6,-0.3*step(1.5,prog));

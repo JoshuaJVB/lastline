@@ -96,12 +96,12 @@ func _side(p: Vector2, q: Vector2, a: Vector2, c: Vector2, g0: float, g1: float,
 	if lip: _add("lip_" + style, _piece(p + a * (edge + 0.12), q + c * (edge + 0.12), g0 + top0 + 0.05, g1 + top1 + 0.05, -o))
 	return true
 
-func _swap(n: Node3D, piece: String) -> void:
-	for c in n.get_children(): if c is MeshInstance3D: c.visible = false
+func _swap(n: Node3D, piece: String, alone := true) -> void:
+	if alone: for c in n.get_children(): if c is MeshInstance3D: c.visible = false
 	var mi := MeshInstance3D.new(); mi.mesh = Art.mesh(piece); mi.material_override = Art.prop(piece); n.add_child(mi)
 
 func _guns(gun: String, mortar: String, field: String) -> void:
-	for n in b._guns: _swap(n, "mg_" + gun)
+	for n in b._guns: _swap(n, "mg_" + gun); if gun == "b": _swap(n, "mg_b_stand", false); b.looks._stands.append(n.get_child(-1))
 	for t in b._field: _swap(t, "field_%s_tube" % field); _swap(t.get_parent(), "field_" + field)
 	var decks := []; var legs := []      # the guns look over the edge, higher than the step: what stands in the air there gets a floor
 	for g in b.plan.guns:
@@ -135,7 +135,7 @@ func _stores(fr: Node) -> void:
 			_spread(coils, _coil(), rusty, 0.0, NEAR, true); _spread(all, x, rusty, 0.0, NEAR, false); _spread(all, c.multimesh.mesh, c.material_override, NEAR, 0.0, false); c.visible = false
 
 ## Pits were dug where trees had been: no stumps left in them.
-func _in_pit(p: Vector3) -> bool: return b.plan.mortars.any(func(m) -> bool: return Vector2(p.x - m.x, p.z - m.z).length() < 6.0) or b.plan.artillery.any(func(m) -> bool: return Vector2(p.x - m.x, p.z - m.z).length() < 6.0)
+func _in_pit(p: Vector3) -> bool: return b.plan.fort_at(Vector2(p.x, p.z)) != null or b.plan.mortars.any(func(m) -> bool: return Vector2(p.x - m.x, p.z - m.z).length() < 6.0) or b.plan.artillery.any(func(m) -> bool: return Vector2(p.x - m.x, p.z - m.z).length() < 6.0)
 
 ## On a slope a stump goes down to its lower side.
 func _rooted(t: Transform3D) -> Transform3D:
@@ -144,8 +144,17 @@ func _rooted(t: Transform3D) -> Transform3D:
 
 ## What carriers have on their backs: the same crate, as big as the box it takes the place of.
 func _loads() -> void:
-	var s := SurfaceTool.new(); s.append_from(Art.mesh("crate"), 0, Transform3D(Basis.from_scale(Vector3(0.775, 1.0, 0.8)), Vector3(0, -0.21, 0))); b._load.mesh = s.commit()
-	for c in b.get_children(): if c is MultiMeshInstance3D and c.multimesh == b._load: c.material_override = Art.prop("crate")
+	for w: Array in [[b._load, Vector3(0.775, 1.0, 0.8), -0.21], [b._heap, Vector3(1.38, 1.8, 1.7), -0.375]]:
+		var s := SurfaceTool.new(); s.append_from(Art.mesh("crate"), 0, Transform3D(Basis.from_scale(w[1]), Vector3(0, w[2], 0))); w[0].mesh = s.commit()
+		for c in b.get_children(): if c is MultiMeshInstance3D and c.multimesh == w[0]: c.material_override = Art.prop("crate")
+
+## The crates beside the machine guns stand on the platform, to the right of the gun, not under it. The battle says how many there are, four times a second.
+func heaps() -> void:
+	if Engine.get_process_frames() % 15: return
+	var men := b.men; var first := b._heaps.size()
+	for g in b.plan.guns.size(): for a in 2:
+		if men.ammo[g] <= a * men.belt * 0.5 or men.carry[g] > 0.0: continue
+		var u := b.plan.guns[g]; var y := Basis(Vector3.UP, -u.yaw); b._heap.set_instance_transform(first + g * 2 + a, Transform3D(y * Basis(Vector3.UP, PI * 0.5) * Basis.from_scale(Vector3(0.42, 0.5, 0.40)), u.pos + y * Vector3(0.84, -1.10 + 0.19 + 0.38 * a, 0.02)))
 
 ## A stack of sandbags that would hang over the trench is pushed away from it, until there is ground under it.
 func _firm(t: Transform3D) -> Transform3D:

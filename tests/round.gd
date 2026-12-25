@@ -8,7 +8,7 @@ func _ready() -> void:
 		f.paused = false; var full := func(n: int) -> bool: return f._load.get_instance_transform(n).origin.y > -50.0
 		Engine.time_scale = 3.0; if await until(func() -> bool: return range(f._load.instance_count).any(full), 150.0): await until(func() -> bool: return false, 7.0); Engine.time_scale = 1.0; var t := f._load.get_instance_transform(range(f._load.instance_count).filter(full)[0]); await shot("r_load", t.origin, t.basis.orthonormalized() * Vector3(1.0, 1.1, 2.3))
 		print("ROUND load ", f.clock); get_tree().quit(); return
-	var c := f.plan.forts[3].c; await shot("r_fort", at.call(c, 0.5), Vector3(8, 17, 24)); await shot("r_fort2", at.call(c + Vector2(0, 8), 1.0), Vector3(3, 5, 9))
+	var c := f.plan.forts[int(m.arg("fort", "3"))].c; await shot("r_fort", at.call(c, 0.5), Vector3(8, 17, 24)); await shot("r_fort2", at.call(c + Vector2(0, 8), 1.0), Vector3(3, 5, 9))
 	var l := f.plan.links[1]; var p := l[l.size() / 2]; await shot("r_link", at.call(p, 0.5), Vector3(4, 8, 9)); var y := f.plan.bays[2]; await shot("r_bay", at.call(y.mid, 0.5), Vector3(3, 9, 12))
 	var end := f.plan.links[1][0]; await shot("r_mouth", at.call(end, 0.5), Vector3(4, 9, 10))
 	if m.arg("only", "") == "walk": Engine.time_scale = 2.0
