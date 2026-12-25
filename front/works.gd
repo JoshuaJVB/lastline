@@ -33,7 +33,7 @@ func aside(p: Vector3) -> Vector3: return _aside.get(Vector2i(floori(p.x), floor
 
 ## In squares, so that only what is close is drawn in full.
 func _put(n: String, at: Array) -> void: _spread(at, Art.mesh(n), Art.prop(n), 0.0, 0.0 if not (n in NO_FAR or n + "_far" in FAR) else NEAR, not n.left(4) in NO_SHADOW); if n + "_far" in FAR: _spread(at, Art.mesh(n + "_far"), Art.prop(n + "_far"), NEAR, 0.0, false)
-const FAR := ["wall_a_far", "wall_b_far", "lip_a_far", "lip_b_far", "step_a_far", "step_b_far", "stack_far", "stump_far"]
+const FAR := ["wall_a_far", "wall_b_far", "lip_a_far", "lip_b_far", "step_a_far", "step_b_far", "stack_far", "stump_far", "tent_far", "awning_far"]
 func _spread(at: Array, mesh: Mesh, mat: Material, from: float, to: float, shadow: bool) -> void:
 	var by := {}; for t: Transform3D in at: by.get_or_add(Vector2i(floori(t.origin.x / CELL), floori(t.origin.z / CELL)), []).append(t)
 	for c: Vector2i in by:
@@ -118,8 +118,9 @@ func _guns(gun: String, mortar: String, field: String) -> void:
 
 ## The plain blocks of front/front.gd, each with the piece that takes its place: size -> [piece, turn and shift]
 func _stores(fr: Node) -> void:
-	var up := Basis(); var by := {Vector3(1.4, 1.1, 0.7): ["stack", up, 0.0], Vector3(0.8, 0.5, 0.6): ["crate", up, -0.28], Vector3(1.1, 0.75, 0.8): ["crate", Basis.from_scale(Vector3(1.38, 1.8, 1.7)), -0.375], Vector3(1.3, 1.5, 0.5): ["door", up, -0.70], Vector3(4.2, 0.28, 4.6): ["roof", up, 0.0], Vector3(0.45, 0.6, 0.45): ["stump", up, 0.0], Vector3(0.12, 1.4, 0.12): ["picket", up, 0.0]}
+	var up := Basis(); var by := {Vector3(1.4, 1.1, 0.7): ["stack", up, 0.0], Vector3(0.8, 0.5, 0.6): ["crate", up, -0.28], Vector3(1.1, 0.75, 0.8): ["crate", Basis.from_scale(Vector3(1.38, 1.8, 1.7)), -0.375], Vector3(1.3, 1.5, 0.5): ["door", up, -0.70], Vector3(4.2, 0.28, 4.6): ["roof", up, 0.0], Vector3(0.45, 0.6, 0.45): ["stump", up, 0.0], Vector3(0.12, 1.4, 0.12): ["picket", up, 0.0], Vector3(6.0, 0.08, 4.6): ["awning", up, 0.0]}
 	for c in fr.get_children():
+		if c is MultiMeshInstance3D and c.multimesh.mesh is PrismMesh: var at := []; for i in c.multimesh.instance_count: at.append(c.multimesh.get_instance_transform(i) * Transform3D(Basis(), Vector3(0, -1.3, 0))); _put("tent", at); c.visible = false
 		if not (c is MultiMeshInstance3D and c.multimesh.mesh is BoxMesh): continue
 		var size: Vector3 = c.multimesh.mesh.size
 		for k: Vector3 in by:

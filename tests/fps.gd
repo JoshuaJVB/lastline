@@ -1,6 +1,6 @@
 extends Node
 ## Frames a second in a battle that goes on, plain and new figures by turns so that whatever else loads the card hits both.  --from=45 --big=1.85 (1600x900 drawn as 3440x1440) (with --guard= --bug=)
-## --vary=works: the figures stay, the lined trenches and new guns come and go instead
+## --vary=works: the figures stay, the lined trenches and new guns come and go instead; --vary=scenery: the ground and the woods
 func _ready() -> void:
 	var m: Front = get_parent(); var f := m.fight; DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); var speed: float = f.rate; f.rate = 4; while f.clock < float(m.arg("from", "45")): await get_tree().process_frame
 	f.rate = speed; var rid := get_viewport().get_viewport_rid(); RenderingServer.viewport_set_measure_render_time(rid, true); var big := float(m.arg("big", "1")); get_viewport().scaling_3d_scale = big
@@ -13,6 +13,7 @@ func _ready() -> void:
 		for r in 8:
 			var new: bool = r % 2 == 1; var how := "new" if new else "plain"
 			if m.arg("vary", "") == "works": looks.works.visible = new
+			elif m.arg("vary", "") == "scenery": looks.scenery.turn(new)
 			else: _figures(new, crowd, f, fine, plain, looks, men, m, body, old)
 			for i in 10: await get_tree().process_frame
 			for i in 70: var a := Time.get_ticks_usec(); await get_tree().process_frame; got[how].append((Time.get_ticks_usec() - a) / 1000.0); gpu[how].append(RenderingServer.viewport_get_measured_render_time_gpu(rid))

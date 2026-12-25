@@ -14,6 +14,9 @@ const GUARD := "krieg"     # the men: krieg or cadian (front/art.gd); --guard=pl
 const BUG := "hive"
 const WORKS := "bbb"         # machine gun, mortar, field gun of art/works.py; --works=plain shows the old blocks
 var works: Works
+const LEADERS := "mixed"     # the Warriors of art/warrior.py: blades, gun, claws or mixed; --warrior=plain shows the old one
+var leaders: Warriors
+var scenery: Scenery       # --ground=plain, --woods=plain: as before
 var _off := PackedVector3Array()         # per man: how far from his place he is drawn, to walk on the boards
 var _astray: Array[int] = []
 var _blocks: Array[MultiMesh] = []       # plain boxes the works take the place of
@@ -46,6 +49,7 @@ func setup(battle: Battle) -> void:
 	_wear(b._men, _tex); _wear(b._bear, _htex); if _guard != "": _nests = b.men.posts.filter(func(p) -> bool: return p.gun >= 0); _posts(); _crews(fr)
 	var w: String = fr.arg("works", WORKS)
 	if w.length() == 3 and _guard != "": works = Works.new(); b.add_child(works); works.setup(b, w[0], w[1], w[2]); for m in _blocks: m.visible_instance_count = 0
+	var t0 := Time.get_ticks_msec(); scenery = Scenery.new(); b.add_child(scenery); scenery.dress(b, fr.arg("ground", "") != "plain", fr.arg("woods", "") != "plain"); print("LOOKS ground and woods ready in %d ms" % (Time.get_ticks_msec() - t0))
 
 func _dress(guard: String, bug: String) -> void:
 	if guard != "" and guard != "plain":
@@ -199,7 +203,13 @@ func _lying() -> void:
 		elif men.state[i] == Garrison.POST and men.why[i] == Garrison.HURT:      # at the aid post: on his back, hands on the wound
 			var y := Basis(Vector3.UP, i * 0.618 * TAU); var q := men.pos[i]; b._men.set_instance_transform(i, Transform3D(y * Basis(Vector3.RIGHT, PI * 0.5), Vector3(q.x, b.land.ground(q.x, q.z) + 0.24, q.z) - y.z * 0.9))
 
+## Only now: the battle makes its leaders after it has set this up.
+func _lead() -> void:
+	leaders = Warriors.new(); b.add_child(leaders); var k: String = (b.get_parent() as Front).arg("warrior", LEADERS); if k != "plain": leaders.setup(b, Warriors.KINDS if k == "mixed" else [k])
+
 func _process(_d: float) -> void:            # a child of the battle: runs after its step
+	if leaders == null: _lead()
+	leaders.step(b.clock - _t)
 	_step(); _manned(); _gunners(); _lying(); _walkers()
 	if works: works.heaps()
 	var dt := b.clock - _t; if dt <= 0.0: return

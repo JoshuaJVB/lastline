@@ -172,6 +172,55 @@ def door():      # into a dugout: y 0 the floor, faces +Z
     s = [Box((.62 * m, .82, 0), (.17, 1.70, .20), wood(LOG, 1, .1), r=.018) for m in (-1, 1)] + [Box((0, 1.74, 0), (1.72, .19, .24), wood(LOG, 0), r=.018), Box((0, .82, -.18), (1.15, 1.66, .06), lambda P, *i: (C(.006, .005, .004), .05), r=.01)] + [Box((-.30 + R.uniform(-.01, .01), 1.02, -.04), (.50, 1.25, .035), cloth(C(.10, .105, .075)), (3, 0, 2), r=.012, detail=lambda u, P: .016 * np.sin(P[:, 0] * 34 + 2 * P[:, 1]))]
     return [part('d', s, 120, .016), part('bags', [bag(-.76 + .51 * j + (.2 if i else 0), 1.92 + .165 * i, -.02 - .05 * i, 0) for i in range(2) for j in range(4)] + [bag(.92 * m, .10 + .165 * i, -.02, 70) for m in (-1, 1) for i in range(5)], 260, .018)]
 
+# ---------- canvas
+class Skin(Shape):
+    """A surface y = f(x, z): solid below it (a tent), or a cloth of the given thickness."""
+    def __init__(s, f, half, look, foot=None, thick=.02, detail=None): s.f = f; s.half = half; s.look = look; s.foot = foot; s.thick = thick; s.detail = detail; s.k = .004; s.lo = C(-half[0] - .1, -3 if foot is not None else -1, -half[1] - .1); s.hi = C(half[0] + .1, 3, half[1] + .1)
+    def d(s, P):
+        x, y, z = P.T; g = y - s.f(x, z); e = .02; sl = (s.f(x + e, z) - s.f(x - e, z)) / (2 * e); r = 1 / np.sqrt(1 + sl * sl); r = np.maximum(r, .3)
+        d = g * r if s.foot is not None else np.abs(g * r) - s.thick
+        if s.detail: d = d - s.detail(x, y, z)
+        return np.maximum(d, np.maximum(np.abs(x) - s.half[0], np.abs(z) - s.half[1])).astype(F), ()
+TW, TL, EAVE, RIDGE = 2.0, 2.5, .62, 2.6
+def roof_y(x, z):
+    t = np.clip(np.abs(x) / TW, 0, 1); h = RIDGE - .13 * (1 - (z / TL) ** 2); return h - (h - EAVE) * t - (.13 + .05 * np.cos(z * 2.5)) * np.sin(pi * t)
+def canvas(P, *i):
+    x, y, z = P.T; n = fbm(P, 2.2); w = noise(P, (160, 160, 160)); run = noise(P, (9, 1.0, 9)); c = np.broadcast_to(C(.205, .188, .132), P.shape) * (.62 + .42 * n + .16 * w + .22 * run)[:, None]
+    seam = step(.030, .010, np.abs((z + 5) % 1.25 - .625)) * (np.abs(z) < TL - .03); c = c * (1 - .38 * seam)[:, None]; c = mix(c, C(.080, .060, .042), step(.75, .05, y + .5 * n - .2) * .8)      # mud splashed up the walls
+    end = np.abs(z) > TL - .03; slit = end & (z > 0) & (np.abs(x + .05) < .42 * (1 - y / 2.15)) & (y < 2.0); edge = end & (np.abs(np.abs(x + .05) - .46 * (1 - y / 2.25)) < .05) & (y < 2.1)
+    c = mix(c, C(.150, .135, .095) * 1.6, edge * .6); c = mix(c, C(.010, .009, .007), slit * 1.0); return c.astype(F), .06
+def tent_mesh(nz, ts):
+    def make(shapes):
+        x = [-t * TW for t in ts] + [t * TW for t in ts[::-1] if t]; zs = np.linspace(-TL, TL, nz + 1); ring = lambda z: [(-TW, -.6, z)] + [(a, float(roof_y(np.array(a), np.array(z))), z) for a in x] + [(TW, -.6, z)]; V = [p for z in zs for p in ring(z)]; m = len(x) + 2
+        Q = [(k * m + i, k * m + m + i, k * m + m + i + 1, k * m + i + 1) for k in range(nz) for i in range(m - 1)]; o = len(V); V += V[:m] + V[nz * m:nz * m + m]; Q += [tuple(range(o, o + m)), tuple(range(o + 2 * m - 1, o + m - 1, -1))]; return _me(V, Q)
+    return make
+def tent():
+    s = [Skin(roof_y, (TW, TL), canvas, foot=0, detail=lambda x, y, z: .012 * (fbm(np.stack([x, y * .5, z], 1), 4.0) - .5) + .006 * np.sin(z * 9 + 3 * y))]
+    r = [pole((0, -.3, z), (0, 2.86, z), .035, wood(LOG, 1), sides=6) for z in (-TL - .03, TL + .03)]
+    for m in (-1, 1):
+        for z in (-2.3, -.8, .8, 2.3): r += [pole((m * TW, EAVE + .02, z), (m * 2.85, -.10, z * 1.06), .010, C(.20, .17, .11), sides=3), pole((m * 2.80, .14, z * 1.06), (m * 2.92, -.35, z * 1.06), .024, wood(LOG, 1), sides=4)]
+        r.append(pole((0, 2.6, m * TL), (0, -.05, m * 4.1), .010, C(.20, .17, .11), sides=3))
+    return [part('c', s, make=tent_mesh(8, (1, .75, .5, .25, 0))), part('r', r)]
+def tent_far(): return [part('c', tent()[0]['shapes'], make=tent_mesh(1, (1, .5, 0)))]
+def awn_y(x, z): return -.17 * np.abs(np.sin((x / 3 + 1) * pi)) ** 1.0 * (.5 + .5 * np.cos(z / 2.3 * pi / 2)) - .10 * (1 - (z / 2.3) ** 2) + .05
+def awning_look(P, *i):
+    x, y, z = P.T; n = fbm(P, 2.0); w = noise(P, (150, 150, 150)); c = np.broadcast_to(C(.40, .37, .285), P.shape) * (.60 + .45 * n + .15 * w)[:, None]; c = c * (1 - .35 * step(.03, .01, np.abs((x + 9) % 1.5 - .75)))[:, None]
+    e = np.maximum(np.minimum(np.abs(x), np.abs(z)) - .30, np.maximum(np.abs(x), np.abs(z)) - 1.05); red = step(.02, -.02, e + .05 * (n - .5)); c = mix(c, C(.30, .020, .014) * (.6 + .6 * n)[:, None], red * .92)
+    c = mix(c, C(.12, .09, .06), step(.56, .74, fbm(P + 9, 1.3)) * .55); return c.astype(F), .05
+def awn_mesh(nx, nz):
+    def make(shapes):
+        V, Q = [], []
+        for up in (1, -1):
+            o = len(V); V += [(x, float(awn_y(np.array(x), np.array(z))) + .02 * up, z) for z in np.linspace(-2.3, 2.3, nz + 1) for x in np.linspace(-3, 3, nx + 1)]; w = nx + 1
+            for j in range(nz):
+                for i in range(nx): q = (o + j * w + i, o + j * w + w + i, o + j * w + w + i + 1, o + j * w + i + 1); Q.append(q if up > 0 else q[::-1])
+        return _me(V, Q)
+    return make
+def awning():
+    r = [pole((x, .12, z), (x, -2.9, z), .045, wood(LOG, 1), sides=6) for x in (-2.95, 0, 2.95) for z in (-2.27, 2.27)] + [pole((-3.05, -.02, z), (3.05, -.02, z), .03, wood(LOG, 0), sides=5) for z in (-2.27, 2.27)]
+    return [part('c', [Skin(awn_y, (3.0, 2.3), awning_look)], make=awn_mesh(12, 6)), part('r', r)]
+def awning_far(): return [part('c', awning()[0]['shapes'], make=awn_mesh(4, 2))]
+
 # ---------- the same things from far away: a few flat strips with the picture of the near one on them
 def strip(profile, x0=-1.03, x1=1.03): return lambda shapes: _me([(x, y, z) for y, z in profile for x in (x0, x1)], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(profile) - 1)])
 def far(of, make): return lambda: [part('f', [s for p in of() for s in p['shapes']], make=make)]
@@ -179,8 +228,8 @@ WALL, LIP, STEP = strip([(-.02, .02), (1.78, .02)]), strip([(-.05, .20), (.28, .
 wall_a_far, wall_b_far, lip_a_far, lip_b_far, step_a_far, step_b_far = far(wall_a, WALL), far(wall_b, WALL), far(lip_a, LIP), far(lip_b, LIP), far(step_a, STEP), far(step_b, STEP)
 stack_far = far(stack, lambda s: plain([Box((0, 0, 0), (1.50, 1.08, .64), None)]))
 stump_far = far(stump, lambda s: plain([Tube([(0, -.25, 0), (0, .31, 0)], [.26, .19], None, sides=4)]))
-FAR = {k + '_far': (globals()[k + '_far'], 128, False) for k in ('wall_a', 'wall_b', 'lip_a', 'lip_b', 'step_a', 'step_b', 'stack', 'stump')}
-ALL = {k: (globals()[k], s, k[:2] in ('mg', 'mo', 'fi')) for k, s in dict(wall_a=512, wall_b=512, wall_c=512, lip_a=512, lip_b=512, lip_c=512, step_a=512, step_b=512, step_c=512, board=512, mg_a=512, mg_b=512, mg_b_stand=256, mg_c=512, mortar_a=512, mortar_b=512, field_a=1024, field_a_tube=512, field_b=1024, field_b_tube=512, crate=256, shells=512, door=512, stack=512, roof=1024, stump=256, deck=512, trestle=128, picket=64).items()}
+FAR = {k + '_far': (globals()[k + '_far'], 128, False) for k in ('wall_a', 'wall_b', 'lip_a', 'lip_b', 'step_a', 'step_b', 'stack', 'stump', 'tent', 'awning')}
+ALL = {k: (globals()[k], s, k[:2] in ('mg', 'mo', 'fi')) for k, s in dict(wall_a=512, wall_b=512, wall_c=512, lip_a=512, lip_b=512, lip_c=512, step_a=512, step_b=512, step_c=512, board=512, mg_a=512, mg_b=512, mg_b_stand=256, mg_c=512, mortar_a=512, mortar_b=512, field_a=1024, field_a_tube=512, field_b=1024, field_b_tube=512, crate=256, shells=512, door=512, stack=512, roof=1024, stump=256, tent=1024, awning=1024, deck=512, trestle=128, picket=64).items()}
 ALL.update(FAR)
 if __name__ == '__main__':
     a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
