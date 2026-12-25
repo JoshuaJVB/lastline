@@ -8,7 +8,7 @@ const LINES := Defence.LINES
 const PARTS := 16              # what the officers do, spread over the steps of half a second
 const LAST := LINES - 1
 const FULL := 1000              # men the front is kept up to
-const START := [20, 20, 10, 10, 4]   # men a sector has on each line at the start: in squads of ten; the last line only has men for its guns
+const START := [20, 20, 10, 2, 10]   # men a sector has on each line at the start: in squads of ten; the fourth line is kept nearly empty, to fall back into
 const SECS := 12
 const TOUGH := 10.0             # blows a man takes; 4 a second at most
 const WALK := 3.2               # m/s through a trench
@@ -516,7 +516,7 @@ func _camp() -> void:
 				var e := teams[best]; e.home = q; e.tired = 0.0; homes[q] = best; most = 10
 		if best < 0:                       # nobody resting is short of men: the smallest squad in a quiet stretch of trench gets some
 			most = 4
-			for t in teams.size(): var e := teams[t]; if e.men.size() > 0 and not e.resting and e.relief < 0 and e.relieves < 0 and 10 - e.men.size() > most and e.line >= held[e.sec] and bugs[e.line][e.sec] <= 5: most = 10 - e.men.size(); best = t
+			for t in teams.size(): var e := teams[t]; if e.men.size() > 0 and not e.resting and e.relief < 0 and e.relieves < 0 and 10 - e.men.size() > most and e.line >= held[e.sec] and (e.line != LAST - 1 or held[e.sec] == e.line) and bugs[e.line][e.sec] <= 5: most = 10 - e.men.size(); best = t
 			if best >= 0:
 				var e := teams[best]
 				for a in most:
