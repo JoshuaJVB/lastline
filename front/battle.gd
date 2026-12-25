@@ -94,6 +94,7 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 	for y in plan.bays:
 		if y.kind == "ammo": var t := (y.b - y.a).normalized(); for a in 12: var q := y.mid + t * (a % 6 - 2.5) * 1.25 + y.out * 1.35; _heaps.append(Transform3D(Basis(Vector3.UP, -t.angle()), Vector3(q.x, land.ground(y.mid.x, y.mid.y) + 0.4 + a / 6 * 0.75, q.y)))
 	_heap = _boxes(Vector3(1.1, 0.75, 0.8), Color(0.22, 0.24, 0.13), _heaps.size() + plan.guns.size() * 2)
+	var looks := Looks.new(); add_child(looks); looks.setup(self)
 	for q in LEADERS:
 		var b := Shapes.synapse(0); add_child(b); (b.get_child(1) as OmniLight3D).light_energy = 0.0
 		((b.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = 0.08

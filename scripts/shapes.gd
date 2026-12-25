@@ -47,18 +47,19 @@ static func xeno() -> ArrayMesh:
 	_tri(st, Vector3(-0.12, 0.95, -0.7), Vector3(0.12, 0.95, -0.7), Vector3(0, 0.75, -1.7), flesh)
 	return st.commit()
 
-## Guardsman, 1.8 m, facing -Z (toward the enemy). Alpha marks the legs for the run swing.
+## Guardsman, 1.8 m, facing -Z (toward the enemy). UV.x marks the legs, which bend at the knee (guard.gdshader).
 static func guard() -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var cloth := Color(0.34, 0.30, 0.20, 0.5); var armour := Color(0.20, 0.26, 0.17, 0.5)
-	box(st, Vector3(-0.12, 0.42, 0), Vector3(0.18, 0.84, 0.22), Color(0.34, 0.30, 0.20, 0.0))
-	box(st, Vector3(0.12, 0.42, 0), Vector3(0.18, 0.84, 0.22), Color(0.34, 0.30, 0.20, 1.0))
+	var cloth := Color(0.34, 0.30, 0.20); var armour := Color(0.20, 0.26, 0.17)
+	for s: float in [-1.0, 1.0]:
+		st.set_uv(Vector2(1.5 + 0.5 * s, 0)); box(st, Vector3(0.12 * s, 0.645, 0), Vector3(0.18, 0.39, 0.22), cloth); box(st, Vector3(0.12 * s, 0.224, 0), Vector3(0.175, 0.448, 0.21), cloth)
+	st.set_uv(Vector2.ZERO)
 	box(st, Vector3(0, 1.13, 0), Vector3(0.50, 0.60, 0.32), armour)
 	box(st, Vector3(0, 1.16, 0.25), Vector3(0.34, 0.42, 0.20), cloth)
-	box(st, Vector3(0, 1.56, 0), Vector3(0.20, 0.22, 0.22), Color(0.62, 0.45, 0.34, 0.5))
+	box(st, Vector3(0, 1.56, 0), Vector3(0.20, 0.22, 0.22), Color(0.62, 0.45, 0.34))
 	box(st, Vector3(0, 1.70, 0), Vector3(0.31, 0.16, 0.34), armour)
 	box(st, Vector3(0.05, 1.28, -0.42), Vector3(0.44, 0.12, 0.42), cloth)
-	box(st, Vector3(0.12, 1.36, -0.60), Vector3(0.07, 0.12, 0.95), Color(0.07, 0.07, 0.07, 0.5))
+	box(st, Vector3(0.12, 1.36, -0.60), Vector3(0.07, 0.12, 0.95), Color(0.07, 0.07, 0.07))
 	return st.commit()
 
 ## Space Marine, 2.4 m, facing -Z: huge shoulders, backpack, boltgun. Legs are separate so they can swing.
