@@ -16,5 +16,5 @@ func _ready() -> void:
 			var e: Array = by.get_or_add(int(r / 6.0) * 6, [0, 0.0, 0]); e[0] += 1; e[1] += Vector2(d[k + 4], d[k + 6]).length(); e[2] += int(d[k + 12] >= 0.0)
 			if r < 16.0: for q in men: var l := Vector2(g.pos[q].x, g.pos[q].z).distance_to(p); if l < 1.7: strike += 1; break
 		var say := []; for r in range(0, 60, 6): if by.has(r): say.append("%d m: %d (%.1f m/s, led %d)" % [r, by[r][0], by[r][1] / by[r][0], by[r][2]])
-		print("PEEK %.0f s men %d health %.0f striking %d rush %s | %s" % [f.clock, men.size(), hurt, strike, f.leaders.map(func(w): return "%d" % w.rush if w.rush > 0.0 else "-"), ", ".join(say)])
+		print("PEEK %.0f s men %d health %.0f striking %d rush %s | %s" % [f.clock, men.size(), hurt, strike, f.hive.branches.map(func(w): return "%d" % w.rush if w.rush > 0.0 else "-"), ", ".join(say)])
 	get_tree().quit()

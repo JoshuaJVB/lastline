@@ -15,7 +15,7 @@ func _ready() -> void:
 		for i in range(0, h.n, 5):
 			var k := i * 16; var q := int(d[k + 12])
 			if d[k + 3] != 1.0 or q < 0: continue
-			var v0 := Vector2(d[k + 4], d[k + 6]).length(); var going: bool = f.leaders[q].rush > 0.0; var key := ("rush on,  " if going else "no rush, ") + ("standing (under 1.5 m/s)" if v0 < 1.5 else "slow (under 4 m/s)" if v0 < 4.0 else "running")
+			var v0 := Vector2(d[k + 4], d[k + 6]).length(); var going: bool = f.horde.going[q] > 0.0; var key := ("rush on,  " if going else "no rush, ") + ("standing (under 1.5 m/s)" if v0 < 1.5 else "slow (under 4 m/s)" if v0 < 4.0 else "running")
 			var x := d[k]; var z := d[k + 2]; var off := f.hold_z(x) - z
 			if off < 20.0 or off > 110.0: continue
 			var b := Vector3(x, d[k + 1] + 0.9, z); var c := 0; var g := 0

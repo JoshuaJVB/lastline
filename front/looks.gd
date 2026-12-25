@@ -14,7 +14,7 @@ const GUARD := "krieg"     # the men: krieg or cadian (front/art.gd); --guard=pl
 const BUG := "hive"
 const WORKS := "bbb"         # machine gun, mortar, field gun of art/works.py; --works=plain shows the old blocks
 var works: Works
-const LEADERS := "mixed"     # the Warriors of art/warrior.py: blades, gun, claws or mixed; --warrior=plain shows the old one
+const LEADERS := "mixed"     # the Warriors of art/warrior.py: blades, gun, claws or mixed; --warrior=gun: all look like that
 var leaders: Warriors
 var scenery: Scenery       # --ground=plain, --woods=plain: as before
 var _off := PackedVector3Array()         # per man: how far from his place he is drawn, to walk on the boards
@@ -205,7 +205,7 @@ func _lying() -> void:
 
 ## Only now: the battle makes its leaders after it has set this up.
 func _lead() -> void:
-	leaders = Warriors.new(); b.add_child(leaders); var k: String = (b.get_parent() as Front).arg("warrior", LEADERS); if k != "plain": leaders.setup(b, Warriors.KINDS if k == "mixed" else [k])
+	leaders = Warriors.new(); b.add_child(leaders); var k: String = (b.get_parent() as Front).arg("warrior", LEADERS); leaders.setup(b, "" if k == "mixed" else k)
 
 func _process(_d: float) -> void:            # a child of the battle: runs after its step
 	if leaders == null: _lead()
@@ -235,6 +235,7 @@ func _process(_d: float) -> void:            # a child of the battle: runs after
 		if job_ >= 0 and men.ammo[job_] <= 0.0 and not lugs: job_ = -1      # empty: he has taken his rifle
 		var sink := up > 0.9 and up < 1.5 + 0.2 * fposmod(i * 0.73, 1.0) and _knee[i] > 0.0 and st[i] == Garrison.POST
 		if sink: _knee[i] -= dt
+		if men.ducks[i] > b.clock and st[i] == Garrison.POST: sink = true      # under fire: down
 		if job_ < 0: _low[i] = move_toward(_low[i], float(sink), dt * (2.2 if sink else 3.5))
 		if job_ >= 0: job = 2.0; up = 1.0
 		if job == 2.0: var g := posts[post[i]].gun; kick = maxf(kick, 0.12 + 0.2 * fposmod(b.clock * 37.0 + i * 0.61, 1.0)) if men.ammo[g] < _ammo[g] else kick; _ammo[g] = men.ammo[g]

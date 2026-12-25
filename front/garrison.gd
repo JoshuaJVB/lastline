@@ -57,6 +57,8 @@ const PER_MAN := 0.10           # what losing one man of the squad costs
 const PER_BUG := 0.012          # a second, for each bug per man in and beside their trench, four at most
 const ALONE := 0.012            # a second, with both neighbours gone or shut in; and as much again beside a gun without rounds
 const SIGHT_OF := 0.15          # what it costs to see others run, within 45 m
+const CLAWED := 0.02            # a second, for each Warrior within 28 m, three at most
+const SHOT_AT := 0.006          # each time a shot of the hive's bursts beside one of them
 const CALMS := 0.02             # a second when it is quiet; twice that resting or at the rallying place
 enum {HOLD, BACK, FORWARD, HURT, RELIEF, MARCH, JOB, FEAR}
 
@@ -81,6 +83,7 @@ var team := PackedInt32Array()   # squad of each man, -1 = none
 var homes := PackedInt32Array()  # which squad each resting place belongs to
 var takes := PackedInt32Array()  # the post a man on his way up will take over from somebody
 var bitten := PackedFloat32Array()   # when he was last hurt
+var ducks := PackedFloat32Array()    # until when he keeps his head down: he does not shoot, or badly
 var hands: Array[Hand] = []
 var laden := PackedByteArray()
 var stock := PackedFloat32Array()    # crates at each forward dump
@@ -153,7 +156,7 @@ static func mid(k: int) -> float: return -Defence.HALF + (k + 0.5) * Defence.HAL
 func setup(b: Battle, l: Land, p: Defence) -> void:
 	battle = b; land = l; plan = p; rng.seed = 99
 	held.resize(SECS); fell.resize(SECS); push.resize(SECS); asked.resize(SECS); swamped.resize(SECS); fell.fill(-99.0); push.fill(-1.0); asked.fill(-99.0)
-	for a: Variant in [pos, hp, state, why, post, took, owed, cool, wait, walked, yaw, team, takes, bitten, crew_of]: a.resize(MAX)
+	for a: Variant in [pos, hp, state, why, post, took, owed, cool, wait, walked, yaw, team, takes, bitten, ducks, crew_of]: a.resize(MAX)
 	laden.resize(MAX); post.fill(-1); team.fill(-1); crew_of.fill(-1); takes.fill(-1); homes.resize(plan.reserve.size() / 10); homes.fill(-1); tents.resize(plan.camp.size()); tents.fill(-1); ammo.resize(plan.guns.size()); ammo.fill(belt); empty.resize(plan.guns.size()); dry.resize(plan.guns.size()); spent.resize(plan.guns.size()); way.resize(MAX)
 	for g in plan.guns: gun_yaw.append(g.yaw); gun_want.append(g.yaw); gun_cool.append(0.0); crewed.append(0)
 	for i in LINES:
@@ -433,10 +436,11 @@ func _nerves() -> void:
 		if e.ran: _breath(t, e); continue
 		var h: int = held[e.sec]; var on := 0; for i in e.men: on += int(state[i] == POST and post[i] >= 0)
 		var near: int = bugs[e.line][e.sec] if not e.resting and on * 2 >= e.men.size() else 0      # on the way there they see nothing yet
-		if near <= 3: e.nerve = minf(e.nerve + 0.5 * CALMS * (2.0 if e.resting else 1.0), 1.0)
+		var clawed: int = battle.hive.near(pos[e.men[0]], 28.0) if near > 0 else 0
+		if near <= 3 and clawed == 0: e.nerve = minf(e.nerve + 0.5 * CALMS * (2.0 if e.resting else 1.0), 1.0)
 		else:
 			var fort := posts[post[e.men[0]]].fort if post[e.men[0]] >= 0 else -1
-			var worse := minf(float(near) / maxi(men_of(e.line, e.sec).size(), 1), 4.0) * PER_BUG
+			var worse := minf(float(near) / maxi(men_of(e.line, e.sec).size(), 1), 4.0) * PER_BUG + mini(clawed, 3) * CLAWED
 			if (cut[fort] == 1 if fort >= 0 else (e.sec == 0 or held[e.sec - 1] > e.line) and (e.sec == SECS - 1 or held[e.sec + 1] > e.line)): worse += ALONE
 			for o: int in by[e.line][e.sec]: if posts[o].gun >= 0 and empty[posts[o].gun] == 1: worse += ALONE; break
 			e.nerve -= 0.5 * nervy * worse * (1.3 if e.tired > WORN else 1.0) / e.grit
@@ -871,11 +875,11 @@ func step(dt: float) -> void:
 		if state[i] == GO: _go(i, dt)
 		if g >= 0 and carry[g] > 0.0: hz.men.append(Vector4(pos[i].x, pos[i].y, pos[i].z, 0.5)); continue
 		if g >= 0 and ammo[g] <= 0.0: dry[g] += dt; g = -1
-		if g >= 0: crew[g] = 1; _gun(g, seen[i], dt, 2.0 if shaken(i) else 1.0)
+		if g >= 0: crew[g] = 1; _gun(g, seen[i], dt * (0.5 if ducks[i] > clock else 1.0), (2.0 if shaken(i) else 1.0) * (2.5 if ducks[i] > clock else 1.0))
 		elif crew_of[i] >= 0 and not (crews[crew_of[i]].fight and state[i] == POST): hz.men.append(Vector4(pos[i].x, pos[i].y, pos[i].z, 0.5)); continue      # at his gun: he looks after that, not at the enemy
 		elif (state[i] == POST and why[i] != HURT and why[i] != FEAR) or why[i] == FORWARD:
 			cool[i] -= dt
-			if cool[i] <= 0.0: _rifle(i, seen[i])
+			if cool[i] <= 0.0 and ducks[i] <= clock: _rifle(i, seen[i])
 		hz.men.append(Vector4(pos[i].x, pos[i].y, pos[i].z, 2.0 + g if g >= 0 else (0.5 if state[i] == GO and why[i] != FORWARD else 1.0)))
 	if crew != crewed: crewed = crew; hz.guns_changed = true
 	hz.guns.clear()
@@ -885,6 +889,21 @@ func step(dt: float) -> void:
 		for l in LINES: z.append(plan.z_at(l, x))
 		hz.cols[c * 2] = Vector4(z[0], z[1], z[2], z[3]); hz.cols[c * 2 + 1] = Vector4(z[4], z[h] if h < LINES else z[LAST] + 60.0, 0, 0)
 	for n in plan.forts.size(): var f := plan.forts[n]; hz.forts[n] = Vector4(f.c.x, f.c.y, Defence.RING, inside(n).size())
+
+func gun_of(i: int) -> int: return posts[post[i]].gun if state[i] == POST and post[i] >= 0 else -1
+## A blow or shot of one of the big creatures; true if it was his last.
+func hurt(i: int, d: float) -> bool:
+	if state[i] != POST and state[i] != GO: return false
+	hp[i] -= d; bitten[i] = clock; if hp[i] > 0.0: return false
+	_fall(i); return true
+## Something bursts there: heads down. How many.
+func duck(at: Vector3, r: float, secs: float) -> int:
+	var t := 0
+	for i in MAX:
+		if state[i] != POST or absf(pos[i].x - at.x) > r or pos[i].distance_to(at) > r: continue
+		ducks[i] = clock + secs * rng.randf_range(0.7, 1.3); t += 1
+		if team[i] >= 0 and fear: var e := teams[team[i]]; e.nerve = maxf(e.nerve - nervy * SHOT_AT / e.grit, minf(e.nerve, 0.05))
+	return t
 
 ## A quarter of those who go down can still drag themselves back, a quarter must be fetched, half are dead.
 func _fall(i: int) -> void:

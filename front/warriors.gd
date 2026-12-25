@@ -23,22 +23,22 @@ static func one(kind: String, seed_: float) -> Node3D:
 static func act(n: Node3D, v: Vector4) -> void: for c in n.get_children(): c.set_instance_shader_parameter("act", v)
 static func time(t: float) -> void: for m: ShaderMaterial in _mats.values(): m.set_shader_parameter("t", t)
 
-func setup(battle: Battle, kinds: Array) -> void:
+func setup(battle: Battle, only := "") -> void:      # only: show them all as this kind
 	b = battle
-	for w in b.leaders:
-		var n := one(kinds[w.q % kinds.size()], fposmod(w.q * 0.618 + 0.2, 1.0)); add_child(n); (w.body as Node3D).visible = false
-		_all.append({"w": w, "n": n, "was": w.pos, "steps": 0.0, "go": 0.0, "up": 0.0, "rush": 0.0, "roar": -9.0, "tilt": Basis()})
+	for s in b.hive.beasts:
+		var n := one(only if only != "" else Overmind.KINDS[s.kind], fposmod(s.n * 0.618 + 0.2, 1.0)); add_child(n)
+		_all.append({"w": s, "n": n, "was": s.pos, "steps": 0.0, "go": 0.0, "up": 0.0, "rush": false, "roar": -9.0, "tilt": Basis()})
 
 func step(dt: float) -> void:
 	if b == null: return      # the old ones are shown
 	time(b.clock)
 	for a in _all:
-		var w: Dictionary = a.w; var n: Node3D = a.n; var gone: float = (w.pos as Vector2).distance_to(a.was); a.was = w.pos
+		var w: Overmind.Beast = a.w; var n: Node3D = a.n; var gone: float = w.pos.distance_to(a.was); a.was = w.pos
 		if gone < 3.0 and dt > 0.0: a.steps += gone / STRIDE; a.go = move_toward(a.go, clampf(gone / dt / 3.0, 0.0, 1.0), dt * 3.0)
-		if w.rush > 0.0 and a.rush <= 0.0: a.roar = b.clock      # sends them over: rears up, then now and again while they run
-		a.rush = w.rush; var since: float = fposmod(b.clock - a.roar, 9.0) if w.rush > 0.0 else 9.0; a.up = move_toward(a.up, float(since < 2.4 and w.alive), dt * 2.2)
+		if w.charge and not a.rush: a.roar = b.clock      # goes in: rears up first
+		a.rush = w.charge; var since: float = b.clock - a.roar; a.up = move_toward(a.up, float((since < 1.6 or b.clock - w.struck < 0.28) and w.alive), dt * (4.5 if since > 1.6 else 2.2))      # and with every blow
 		var e := 1.0; var g := b.land.ground(w.pos.x, w.pos.y); if dt <= 0.0 and a.has("set"): continue
-		a["set"] = true; var dead := 0.0 if w.alive else clampf(w.fall / 0.9, 0.0, 1.0); var d := e * 0.6; var p := Vector3(w.pos.x, g, w.pos.y); var y := Basis(Vector3.UP, w.body.rotation.y)
+		a["set"] = true; var dead := 0.0 if w.alive else clampf(w.fall / 0.9, 0.0, 1.0); var d := e * 0.6; var p := Vector3(w.pos.x, g, w.pos.y); var y := Basis(Vector3.UP, w.yaw)
 		var lie := smoothstep(0.35, 1.0, dead)      # knees first, then over on his side
 		if w.alive: n.transform = Transform3D(y, p)
 		else:

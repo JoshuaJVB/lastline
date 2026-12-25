@@ -4,6 +4,8 @@ class_name Horde extends MultiMeshInstance3D
 const CW := 113
 const CH := 180
 const MEN := 1536                    # as in the shader
+const NODES := 16                    # as in the shader
+const BIGS := 48                     # as in the shader
 var n := 260000                      # places, the dead included; below 262144, the shader packs them in 18 bits
 var coarse := PackedInt32Array()     # per 8 m cell: bugs a machine gun could hit; then every bug
 var targets := PackedVector4Array()  # the bug each man would shoot at, w 0 = none in sight
@@ -11,17 +13,18 @@ var out := PackedInt32Array()        # see Out in the shader
 var vis := PackedInt32Array()        # which guns see each 2 m cell
 var time := 0.0
 var spawn_p := 0.0
-var going := Vector4.ZERO            # seconds into each creature's rush
+var going := PackedFloat32Array()    # seconds into each brood's rush
 var cols := PackedVector4Array()     # see col in the shader
 var blasts: Array[Vector4] = []
-var nodes := PackedVector4Array()
+var nodes := PackedVector4Array()    # the broods: x, z, how far they reach, alive
+var bigs := PackedVector4Array()     # the big creatures: xyz, how tall (0 = not there)
 var guns := PackedVector4Array()     # 2 per gun
 var forts := PackedVector4Array()    # strongpoints: x, z, radius, men in it
-var want := PackedVector4Array()     # per creature, for its rush: x, z, 1 storm the strongpoint there / 2 slip through there, m to either side
+var want := PackedVector4Array()     # per brood, for its rush: x, z, 1 storm the strongpoint there / 2 slip through there, m to either side
 var men := PackedVector4Array()
 var rays := PackedVector4Array()     # 2 per ray
 var shots: Array = []                # what the caller wants to know again with each ray's result
-var on_shots := Callable()           # (shots, distances; < 0 = hit nothing)
+var on_shots := Callable()           # (shots, distances; < 0 = hit nothing, which big creature it met or -1, how far on)
 var guns_changed := true
 var prefill := 0.045
 
@@ -37,7 +40,7 @@ const SLICES := 4                   # as in the shader
 const FIGHT_Z := 150.0               # as in the shader
 
 func setup(field: Field) -> void:
-	coarse.resize(CW * CH * 2); out.resize(3352); targets.resize(MEN); cols.resize(226); nodes.resize(4); forts.resize(8); want.resize(4)
+	coarse.resize(CW * CH * 2); out.resize(3632); targets.resize(MEN); cols.resize(226); nodes.resize(NODES); going.resize(NODES); bigs.resize(BIGS); forts.resize(8); want.resize(NODES)
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
 	mm.mesh = Shapes.xeno(); mm.instance_count = n; mm.custom_aabb = AABB(Vector3(-450, -20, -500), Vector3(900, 80, 1460))
 	multimesh = mm; material_override = Shapes.mat("res://shaders/xeno.gdshader")
@@ -48,7 +51,7 @@ func _init_gpu(field: Field) -> void:
 	_shader = _rd.shader_create_from_spirv((load("res://shaders/horde.glsl") as RDShaderFile).get_spirv()); _pipe = _rd.compute_pipeline_create(_shader)
 	var c := Field.GW * Land.ROWS
 	_buf = [_mk(n * 64), RenderingServer.multimesh_get_buffer_rd_rid(multimesh.get_rid()), _mk(c * 4), _mk(c * 4), _mk(c * 4, field.flags.to_byte_array()),
-		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 16), _mk(40272), _mk(37984)]
+		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 16), _mk(41472), _mk(39104)]
 	var us: Array[RDUniform] = []
 	for i in _buf.size():
 		var u := RDUniform.new(); u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER; u.binding = i; u.add_id(_buf[i]); us.append(u)
@@ -63,7 +66,8 @@ func step(dt: float) -> void:
 	var nr := mini(rays.size() / 2, 256); var nb := mini(blasts.size(), 32)
 	var a := PackedVector4Array([Vector4(spawn_p, 0, 0, 0), Vector4(guns.size() / 2, men.size(), nr, nb)])
 	var pad := func(src: PackedVector4Array, size_: int) -> void: var b := src.slice(0, size_); b.resize(size_); a.append_array(b)
-	pad.call(PackedVector4Array(blasts), 32); pad.call(nodes, 4); a.append(going); pad.call(guns, 192); pad.call(men, MEN); pad.call(rays, 512); pad.call(cols, 226); pad.call(forts, 8); pad.call(want, 4)
+	pad.call(PackedVector4Array(blasts), 32); pad.call(nodes, NODES); for k in NODES / 4: a.append(Vector4(going[k * 4], going[k * 4 + 1], going[k * 4 + 2], going[k * 4 + 3]))
+	pad.call(guns, 192); pad.call(men, MEN); pad.call(rays, 512); pad.call(cols, 226); pad.call(forts, 8); pad.call(want, NODES); pad.call(bigs, BIGS)
 	var sent := shots.slice(0, nr); shots = shots.slice(nr); rays = rays.slice(nr * 2); blasts.clear()
 	RenderingServer.call_on_render_thread(_step_gpu.bind(dt, a.to_byte_array(), sent, guns_changed)); guns_changed = false
 
@@ -76,8 +80,8 @@ func _step_gpu(dt: float, data: PackedByteArray, sent: Array, look: bool) -> voi
 	if done: _slice = -1
 	p += [[0, c], [1, n]]
 	for i in 8: p.append([2, band])
-	if not sent.is_empty(): p += [[5, n], [6, n]]
-	p += [[7, n], [9, n], [10, MEN]]; _dispatch(p, dt)
+	if not sent.is_empty(): p += [[5, n], [12, 256], [6, n]]
+	p += [[7, n], [9, n], [11, BIGS], [10, MEN]]; _dispatch(p, dt)
 	if done: _rd.buffer_get_data_async(_buf[7], _on_vis, 0, c * 4)
 	if not sent.is_empty(): _rd.buffer_get_data_async(_buf[9], _on_rays.bind(sent))
 	if not _busy:
@@ -86,12 +90,12 @@ func _step_gpu(dt: float, data: PackedByteArray, sent: Array, look: bool) -> voi
 
 func _on_vis(d: PackedByteArray) -> void: vis = d.to_int32_array()
 func _on_coarse(d: PackedByteArray) -> void: coarse = d.to_int32_array()
-func _on_out(d: PackedByteArray) -> void: out = d.to_int32_array(); targets = d.slice(13408, 37984).to_vector4_array(); _busy = false
+func _on_out(d: PackedByteArray) -> void: out = d.to_int32_array(); targets = d.slice(14528, 39104).to_vector4_array(); _busy = false
 func _on_rays(d: PackedByteArray, sent: Array) -> void:
-	var r: Array[float] = []
+	var r: Array[float] = []; var who: Array[int] = []; var at: Array[float] = []
 	for i in sent.size():
-		var b := d.decode_u32((1560 + i) * 4); r.append(-1.0 if b == 0xffffffff else b * 0.01)
-	if on_shots.is_valid(): on_shots.call(sent, r)
+		var b := d.decode_u32((1584 + i) * 4); r.append(-1.0 if b == 0xffffffff else b * 0.01); b = d.decode_u32((1840 + i) * 4); who.append(-1 if b == 0xffffffff else b & 255); at.append((b >> 8) * 0.01)
+	if on_shots.is_valid(): on_shots.call(sent, r, who, at)
 
 var prof := {}                       # tests only: ms per shader pass
 var prof_on := false
@@ -123,5 +127,6 @@ func alive() -> int: return out[1]
 func killed() -> int: return out[2]
 func leaked() -> int: return out[3]
 func waiting(q: int) -> int: return out[8 + q]
-func led(q: int) -> int: return out[12 + q]
-func blows() -> PackedInt32Array: return out.slice(24, 24 + MEN)
+func led(q: int) -> int: return out[24 + q]
+func why() -> PackedInt32Array: return out.slice(40, 48)      # deaths by machine gun, rifle, shell; +4 for led bugs
+func blows() -> PackedInt32Array: return out.slice(48, 48 + MEN)
