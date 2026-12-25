@@ -4,7 +4,7 @@ func _ready() -> void:
 	var m: Front = get_parent(); var f := m.fight; DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); while f.clock < float(m.arg("at", "45")): await get_tree().process_frame
 	f.paused = true; var vp := get_viewport().get_viewport_rid(); RenderingServer.viewport_set_measure_render_time(vp, true); var crowd: Crowd = f.find_children("*", "Crowd", true, false)[0]
 	var plain := Shapes.mat("res://shaders/xeno.gdshader"); plain.set_shader_parameter("tint", 0.0); var fine := f.horde.material_override; var men := []; var body := Shapes.guard(); var old := load("res://shaders/guard.gdshader")
-	for n: Node in f.get_children() + m.get_children(): if n is MultiMeshInstance3D and n.material_override is ShaderMaterial and n.material_override.shader.resource_path.ends_with("/man.gdshader"): men.append([n.multimesh, n.material_override, n.multimesh.mesh, n.material_override.shader])
+	for n: Node in f.get_children() + m.get_children(): if n is MultiMeshInstance3D and n.material_override is ShaderMaterial and n.material_override.shader.resource_path.get_file() in ["man.gdshader", "trooper.gdshader"]: men.append([n.multimesh, n.material_override, n.multimesh.mesh, n.material_override.shader])
 	print("COST %d alive, %d lying, window %s" % [f.horde.alive(), f.horde.out[5], get_viewport().size])
 	var c := 0; var n_ := Horde.CW * Horde.CH; for k in n_: if f.horde.coarse[n_ + k] > f.horde.coarse[n_ + c]: c = k
 	var thick := Vector3(c % Horde.CW * 8.0 - 446.0, 0, c / Horde.CW * 8.0 - 496.0); thick.y = m.land.ground(thick.x, thick.z)

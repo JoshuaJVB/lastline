@@ -1,7 +1,7 @@
 extends Node3D
 ## Pictures of the figures in the battle's own light, without a battle.  --what=men|bugs  --shot=close|side|back|far|run|blow|dead  --only=name
-const NAMES := {"men": ["now", "line", "grenadier", "bold"], "bugs": ["now", "runner", "stalker", "reaper"]}
-const CALLED := {"now": "today", "line": "Guard A", "grenadier": "Guard B", "bold": "Guard C", "runner": "Gaunt A", "stalker": "Gaunt B", "reaper": "Gaunt C"}
+const NAMES := {"men": ["now", "krieg", "cadian"], "bugs": ["now", "hive", "ember"]}
+const CALLED := {"now": "today", "line": "Guard A", "grenadier": "Guard B", "bold": "Guard C", "runner": "Gaunt A", "stalker": "Gaunt B", "reaper": "Gaunt C", "hive": "Gaunt D", "ember": "Gaunt E", "krieg": "Guard D", "cadian": "Guard E"}
 var cam: Camera3D
 var sets: Array = []        # [multimesh, material, feet texture, base places, kind]
 var clock := 0.0
@@ -26,8 +26,10 @@ func pose(time: float, speed: float, blow: float, dead: float, aim: float, moves
 			else:
 				x = x.translated(-x.basis.z * run.z); mm.set_instance_transform(i, x if dead < 0.5 else x * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.25, 0))); mm.set_instance_custom_data(i, Color(seed_, 0, 0, dead)); feet.append_array([seed_ + time * speed / (1.0 + 0.32 * speed), speed, aim, 0.0])
 		if s[3] == "men": s[1].set_shader_parameter("feet", ImageTexture.create_from_image(Image.create_from_data(mm.instance_count, 1, false, Image.FORMAT_RGBAF, feet.to_byte_array()))); s[1].set_shader_parameter("has_feet", true); s[1].set_shader_parameter("t", time)
-func mat(what: String, n: String) -> ShaderMaterial:
+func mat(what: String, n: String, step_ := "near") -> ShaderMaterial:
 	var m := ShaderMaterial.new(); if n == "now": m.shader = load("res://shaders/%s.gdshader" % ("xeno" if what == "bugs" else "guard")); m.set_shader_parameter("tint", 0.0); return m
+	if n in Art.BUGS: Art.dress("gaunt_%s_%s" % [n, step_], m, true); m.set_shader_parameter("tint", 0.0); return m
+	if n in Art.MEN: Art.dress("guard_%s_%s" % [n, step_], m, false); return m
 	if what == "bugs": Figures.bug_material(n, m); m.set_shader_parameter("tint", 0.0)
 	else: m.shader = load("res://shaders/man.gdshader")
 	return m
@@ -51,19 +53,21 @@ func _ready() -> void:
 		sets.clear(); var bug := what == "bugs"; var gap := 2.5 if bug else 1.5; var turn := {"close": 0.62, "side": PI * 0.5, "back": 2.6, "blow": 0.62, "run": PI * 0.5, "dead": 0.6}.get(shot, 0.0) as float
 		if bug: turn = -turn
 		for i in names.size():
-			var n: String = names[i]; var m := mat(what, n); var x := (i - (names.size() - 1) * 0.5) * gap; if n == "now": what_now(what, i, names.size(), gap, turn, shot, m); continue
-			var f := Figures.bug(n) if bug else Figures.man(n)
-			var text: String = CALLED[n] + "\n%d triangles" % f.tris; if bug: text += "\nfar off %d, then %d" % [Figures.bug(n, 1).tris, Figures.bug(n, 2).tris]
+			var n: String = names[i]; var sculpt := n in Art.BUGS or n in Art.MEN; var step_ := arg("step", "middle" if shot == "far" and bug else "near"); var m := mat(what, n, step_); var x := (i - (names.size() - 1) * 0.5) * gap; if n == "now": what_now(what, i, names.size(), gap, turn, shot, m); continue
+			var f: Forge; var mesh: Mesh; var word := "gaunt" if bug else "guard"
+			if sculpt: mesh = Art.mesh("%s_%s_%s" % [word, n, step_])
+			else: f = Figures.bug(n) if bug else Figures.man(n); mesh = Figures.bug(n, 1).done() if bug and shot == "far" else f.done()
+			var text: String = CALLED[n] + "\n%d triangles" % (mesh.get_meta("tris") if sculpt else f.tris); if bug and not sculpt: text += "\nfar off %d, then %d" % [Figures.bug(n, 1).tris, Figures.bug(n, 2).tris]
 			print("STUDIO ", n, " ", text.replace("\n", " "))
 			if shot != "far":
 				# men look to -Z, bugs to +Z; the camera stands at -Z, where the sun is
-				figures(f.done(), m, [Transform3D(Basis(Vector3.UP, turn + (PI if bug else 0.0)), Vector3(-x, 0, 0))], what)
+				figures(mesh, m, [Transform3D(Basis(Vector3.UP, turn + (PI if bug else 0.0)), Vector3(-x, 0, 0))], what)
 				label(text, Vector3(-x, 2.55 if bug else 2.15, 0))
 			else:
 				var at := []; var r := RandomNumberGenerator.new(); r.seed = 5; var cx := (i - (names.size() - 1) * 0.5) * (22.0 if bug else 9.0)
 				if bug: for k in 130: at.append(Transform3D(Basis(Vector3.UP, r.randf_range(-0.35, 0.35)), Vector3(cx + r.randf_range(-9, 9), 0, r.randf_range(-20, 14))))
 				else: for k in 10: at.append(Transform3D(Basis(Vector3.UP, r.randf_range(-0.3, 0.3) + (0.0 if k < 5 else 1.4)), Vector3(cx + (k % 5) * 1.5 - 3.0, 0, -3.0 + k / 5 * 6.0 + r.randf_range(-0.6, 0.6))))
-				figures(Figures.bug(n, 1).done() if bug else f.done(), m, at, what); label(CALLED[n], Vector3(cx, 5, -24) if bug else Vector3(cx, 3, -6)); (get_child(get_child_count() - 1) as Label3D).pixel_size = 0.03 if bug else 0.014
+				figures(mesh, m, at, what); label(CALLED[n], Vector3(cx, 5, -24) if bug else Vector3(cx, 3, -6)); (get_child(get_child_count() - 1) as Label3D).pixel_size = 0.03 if bug else 0.014
 		match shot:
 			"far":
 				for d: float in ([62.0, 44.0] if bug else [62.0, 24.0]):

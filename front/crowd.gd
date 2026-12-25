@@ -15,13 +15,13 @@ var _par: RID
 var _cmd: Array[RID] = []
 var shown := PackedInt32Array([0, 0, 0])     # tests only, see count()
 
-func setup(h: Horde, meshes: Array, mat: Material) -> void:
+func setup(h: Horde, meshes: Array, mats: Array) -> void:      # near, middle, far
 	horde = h; h.visible = false
 	for l in 3:
 		var mm := MultiMesh.new(); var size_: int = ROOM[l] if l < 2 else h.n
 		RenderingServer.multimesh_allocate_data(mm.get_rid(), size_, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true, true)
 		mm.mesh = meshes[l]; mm.custom_aabb = h.multimesh.custom_aabb
-		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat; add_child(mi); lists.append(mi)
+		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mats[l]; add_child(mi); lists.append(mi)
 	RenderingServer.call_on_render_thread(_init_gpu)
 
 func _init_gpu() -> void:

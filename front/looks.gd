@@ -23,12 +23,19 @@ func setup(battle: Battle) -> void:
 
 func _dress(guard: String, bug: String) -> void:
 	if guard != "":
-		var mesh := Figures.man(guard).done(); var old := load("res://shaders/guard.gdshader"); var new := load("res://shaders/man.gdshader")
+		var ours := guard in Art.MEN; var mesh: Mesh = Art.mesh("guard_%s_near" % guard) if ours else Figures.man(guard).done(); var old := load("res://shaders/guard.gdshader"); var new := load("res://shaders/man.gdshader")
 		for n: Node in b.get_children() + b.get_parent().get_children():
-			if n is MultiMeshInstance3D and n.material_override is ShaderMaterial and n.material_override.shader == old: n.multimesh.mesh = mesh; n.material_override.shader = new
-	if bug != "":
+			if n is MultiMeshInstance3D and n.material_override is ShaderMaterial and n.material_override.shader == old: 
+				n.multimesh.mesh = mesh
+				if ours: Art.dress("guard_%s_near" % guard, n.material_override, false)
+				else: n.material_override.shader = new
+	if bug in Art.BUGS:
+		var mats := []; var meshes := []
+		for s in Art.STEPS: var g := ShaderMaterial.new(); var n: String = "gaunt_%s_%s" % [bug, s]; Art.dress(n, g, true); g.set_shader_parameter("tint", b.horde.material_override.get_shader_parameter("tint")); mats.append(g); meshes.append(Art.mesh(n))
+		crowd = Crowd.new(); b.add_child(crowd); crowd.setup(b.horde, meshes, mats)
+	elif bug != "":
 		var m: ShaderMaterial = b.horde.material_override; Figures.bug_material(bug, m)
-		crowd = Crowd.new(); b.add_child(crowd); crowd.setup(b.horde, [Figures.bug(bug, 0).done(), Figures.bug(bug, 1).done(), Figures.bug(bug, 2).done()], m)
+		crowd = Crowd.new(); b.add_child(crowd); crowd.setup(b.horde, [Figures.bug(bug, 0).done(), Figures.bug(bug, 1).done(), Figures.bug(bug, 2).done()], [m, m, m])
 
 func _img(d: PackedFloat32Array) -> Image: return Image.create_from_data(d.size() / 4, 1, false, Image.FORMAT_RGBAF, d.to_byte_array())
 
