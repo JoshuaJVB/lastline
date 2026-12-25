@@ -203,9 +203,9 @@ void main(){
 			g.h.zw=normalize(mix(g.h.zw,vec2(dir.x*0.5,max(dir.y,0.3)),1.0-exp(-1.5*dt)));
 		} else if(g.h.y>0.0){
 			g.h.y-=dt; atomicAdd(shock,1u); state=-2.0; float e=g.m.x*6.28318+pc.time*(g.m.x-0.5)*9.0; dir=vec2(cos(e),sin(e)); pace=0.1+0.45*step(0.4,fract(pc.time*0.8+g.m.x*31.0));
-		} else { // on its own: straight on, shoulder to shoulder with whoever is near
+		} else { // on its own: straight on, no steering towards others: that pulled them into single files
 			if(p.x*g.h.z>0.0&&abs(p.x)>EDGE-6.0) g.h.z=-g.h.z; g.h.w=max(g.h.w,0.35);
-			dir=g.h.zw; if(here<3.0) dir=normalize(dir+grad*0.22);
+			dir=g.h.zw; 
 		}
 		float wob=sin(pc.time*(0.5+g.m.x)+g.m.x*90.0)*0.25; if(!strike) dir=normalize(dir+vec2(-dir.y,dir.x)*wob+vec2(0,1e-5));
 		float ahead=dens(p+dir*2.5), sp=pace*(6.0+2.0*g.m.x)*clamp(1.35-ahead/26.0,0.12,1.0);
