@@ -12,8 +12,10 @@ var _t := 0.0
 const M := Garrison.MAX
 const GUARD := "krieg"     # the men: krieg or cadian (front/art.gd); --guard=plain shows the old ones
 const BUG := "hive"
-const WORKS := ""
+const WORKS := "bbb"         # machine gun, mortar, field gun of art/works.py; --works=plain shows the old blocks
 var works: Works
+var _off := PackedVector3Array()         # per man: how far from his place he is drawn, to walk on the boards
+var _astray: Array[int] = []
 var _blocks: Array[MultiMesh] = []       # plain boxes the works take the place of
 var crowd: Crowd
 var _worn: Array[MultiMeshInstance3D] = []
@@ -41,8 +43,8 @@ func setup(battle: Battle) -> void:
 	for i in M: _data[i * 4] = fposmod(i * 0.618, 1.0)
 	_tex = ImageTexture.create_from_image(_img(_data)); _htex = ImageTexture.create_from_image(_img(_hdata)); _t = b.clock
 	_wear(b._men, _tex); _wear(b._bear, _htex); if _guard != "": _nests = b.men.posts.filter(func(p) -> bool: return p.gun >= 0); _posts(); _crews(fr)
-	var w: String = fr.arg("works", WORKS)      # style of trench, machine gun, mortar, field gun, as in "abab"
-	if w.length() == 4: works = Works.new(); b.add_child(works); works.setup(b, w[0], w[1], w[2], w[3]); for m in _blocks: m.visible_instance_count = 0
+	var w: String = fr.arg("works", WORKS)
+	if w.length() == 3 and _guard != "": _off.resize(M); works = Works.new(); b.add_child(works); works.setup(b, w[0], w[1], w[2]); for m in _blocks: m.visible_instance_count = 0
 
 func _dress(guard: String, bug: String) -> void:
 	if guard != "" and guard != "plain":
@@ -145,6 +147,14 @@ func _gunners() -> void:
 		if p.man < 0 or men.state[p.man] != Garrison.POST: continue
 		var y := Basis(Vector3.UP, -men.gun_yaw[p.gun]); var q: Vector3 = b.plan.guns[p.gun].pos + y * GRIP; var want := q.y; q.y = clampf(b.land.ground(q.x, q.z), want, want + 0.36); _low[p.man] = (q.y - want) / 0.36; b._men.set_instance_transform(p.man, Transform3D(y, q))
 
+## Men on their way are drawn on the boards, not wading through the step.
+func _walkers() -> void:
+	if works == null: return
+	for i in _astray: if b.men.state[i] != Garrison.DOWN: var t := b._men.get_instance_transform(i); t.origin += _off[i]; b._men.set_instance_transform(i, t)
+	for n in b.men.hands.size():
+		var i := b.men.hands[n].man; if i < 0 or _off[i] == Vector3.ZERO: continue
+		for mm: Array in [[b._bear, n * 2], [b._bear, n * 2 + 1], [b._poles, n], [b._load, n]]: var t: Transform3D = mm[0].get_instance_transform(mm[1]); t.origin += _off[i]; mm[0].set_instance_transform(mm[1], t)
+
 func _cell(x: float, z: float) -> Vector2i: return Vector2i(floori(x * 0.5), floori(z * 0.5))
 
 ## Someone lying at p: along the step if there is one within reach, not across it and not inside it.
@@ -167,13 +177,14 @@ func _lying() -> void:
 			var y := Basis(Vector3.UP, i * 0.618 * TAU); var q := men.pos[i]; b._men.set_instance_transform(i, Transform3D(y * Basis(Vector3.RIGHT, PI * 0.5), Vector3(q.x, b.land.ground(q.x, q.z) + 0.24, q.z) - y.z * 0.9))
 
 func _process(_d: float) -> void:            # a child of the battle: runs after its step
-	_step(); _gunners(); _lying(); var dt := b.clock - _t; if dt <= 0.0: return
+	_step(); _gunners(); _lying(); _walkers(); var dt := b.clock - _t; if dt <= 0.0: return
 	_t = b.clock; var men := b.men; var k := 1.0 - exp(-10.0 * dt); var pos := men.pos; var st := men.state
 	var cool := men.cool; var post := men.post; var posts := men.posts; var why := men.why; var calm := exp(-9.0 * dt); var lower := dt / 5.0
-	_flat.clear()
+	_flat.clear(); _astray.clear()
 	for i in M:
 		if st[i] == Garrison.DOWN: _flat.append(i)
 		if st[i] == Garrison.NONE or st[i] == Garrison.DOWN: continue
+		if works != null and (st[i] == Garrison.GO or _off[i] != Vector3.ZERO): _off[i] = _off[i].move_toward(works.aside(pos[i]) if st[i] == Garrison.GO else Vector3.ZERO, dt * 2.0); _astray.append(i)
 		var j := i * 4; var v := _data[j + 1]; var kick := fposmod(_data[j + 3], 1.0) * calm; var up := fposmod(_data[j + 2], 4.0); var job := 0.0      # up: 1 and more = just fired, sinks for 5 s
 		if cool[i] > _cool[i] + 0.3: kick = 0.49; up = 2.0
 		elif up > 0.0: up = maxf(up - lower, 0.0)

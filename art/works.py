@@ -2,6 +2,7 @@
 Trench pieces are 2 m long: x along the trench, y up, +Z out of the wall towards the men. Guns look to +Z here and are turned to -Z when saved."""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from guard import *
+from sculpt import _me
 import random
 class Tube(Tube):
     """As in sculpt.py but cut off flat at both ends."""
@@ -69,8 +70,8 @@ def step_a():
     s += [Box((0, -.15 - .215 * i, .55 + R.uniform(-.012, .012)), (2.06, .20, .045), wood(TIMBER, 0, -.45), (0, 0, R.uniform(-.8, .8)), r=.007) for i in range(4)] + [pole((x, -.95, .60), (x, -.03, .60), .050, wood(LOG, 1, -.5)) for x in (-.68, .62)]
     return [part('s', s, 150)]
 def step_b():
-    s = [bag(-.80 + .515 * j + (.24 if i % 2 else 0), -.83 + .165 * i, .46 + R.uniform(-.03, .03), 0) for i in range(5) for j in range(4)] + [Box((R.uniform(-.05, .05), -.03, -.55 + .30 * i), (2.0, .05, .26), wood(OLD, 0), (0, R.uniform(-1, 1), 0), r=.008) for i in range(4)] + [Box((0, -.12, -.1), (2.04, .12, 1.0), sack(), r=.03)]
-    return [part('riser', s[:20] + [Box((0, -.45, .36), (2.2, 1.0, .20), EARTH, r=.02)], make=sheet([(-.90, .62), (-.05, .62)], -1.02, 1.02, 16, 6)), part('s', s[20:24])]
+    s = [bag(-.80 + .515 * j + (.24 if i % 2 else 0), -.83 + .165 * i, .46 + R.uniform(-.03, .03), 0) for i in range(5) for j in range(4)] + [Box((R.uniform(-.05, .05), -.03, -.60 + .285 * i), (2.04, .05, .27), wood(OLD, 0), (0, R.uniform(-.6, .6), 0), r=.008) for i in range(5)]
+    return [part('riser', s[:20] + [Box((0, -.45, .36), (2.2, 1.0, .20), EARTH, r=.02)], make=sheet([(-.95, .62), (-.06, .62)], -1.02, 1.02, 16, 6)), part('s', s[20:25])]
 def step_c():
     HOLE = lambda P, *i: (mix(C(.115, .112, .105), C(.012, .011, .010), step(.36, .30, np.abs((P[:, 0] * 14) % 1 - .5)) * step(.40, .34, np.abs((P[:, 2] * 7) % 1 - .5))), .5)
     s = [Box((0, -.02, -.08), (2.04, .035, 1.26), HOLE, r=.004), Box((0, -.02, .575), (2.06, .075, .045), IRON, r=.005), Box((0, -.50, .52), (2.04, .92, .10), cast, (4, 0, 0), r=.015)] + [Box((x, -.45, .59), (.07, .90, .05), rust(GREEN, .5), (4, 0, 0), r=.005) for x in (-.9, .1)]
@@ -153,6 +154,16 @@ def shells():
 def stack():      # round a gun: in place of a block 1.4 wide, 1.1 high, 0.7 deep, origin its middle
     s = [bag(-.47 + .49 * j + (.12 if i % 2 else -.08), -.46 + .175 * i, z, 0 if i % 3 else 12) for i in range(6) for j in range(3) for z in (.17, -.17)]; back = Box((0, -.05, 0), (1.25, 1.0, .42), EARTH, r=.02); back.baked = True
     return [part('s', s + [back])]
+def roof():      # over a dugout, 4.2 by 4.6 m: logs, boards across, sandbags round the edge
+    s = [Tube([(-2.15, -.10, z), (2.15, -.10, z)], [.095, .095], wood(LOG, 0), side=(0, 1, 0), sides=6) for z in (-2.0, -.7, .7, 2.0)] + [Box((-1.93 + .43 * i, .02 + R.uniform(-.01, .01), 0), (.415, .05, 4.6), wood(OLD, 2), (0, R.uniform(-.5, .5), 0), r=.008) for i in range(10)]
+    e = [bag(-1.8 + .72 * i, .12, 2.1 * m, 0, l=.70, h=.19, d=.36) for m in (-1, 1) for i in range(6)] + [bag(1.95 * m, .12, -1.45 + .72 * i, 90, l=.70, h=.19, d=.36) for m in (-1, 1) for i in range(5)] + [bag(-1.0 + .9 * (i % 3), .13, -.6 + .8 * (i // 3), 30 * i, l=.70, h=.19, d=.36) for i in range(6)]
+    return [part('r', s), part('bags', e)]
+def deck():      # what a machine gun and its gunner stand on: y 0 under the gun's feet, the gunner 9 cm lower behind it (+Z)
+    s = [Box((0, -.03 + R.uniform(-.004, .004), -.58 + .24 * i), (2.10 + R.uniform(-.06, .06), .06, .228), wood(OLD, 0), (0, R.uniform(-.6, .6), 0), r=.006) for i in range(6)]
+    s += [Box((R.uniform(-.02, .02), -.12 + R.uniform(-.004, .004), .86 + .24 * i), (2.10 + R.uniform(-.06, .06), .06, .228), wood(OLD, 0), (0, R.uniform(-.6, .6), 0), r=.006) for i in range(4)]
+    return [part('d', s + [Box((x, -.20, .53), (.11, .10, 2.44), wood(LOG, 2), r=.006) for x in (-.93, .93)])]
+def trestle():      # 1 m high, pulled to the height that is needed; y 0 the top
+    return [part('t', [Tube([(x, 0, 0), (x, -1.0, 0)], [.065, .065], wood(LOG, 1), sides=6) for x in (-.93, .93)] + [Box((0, -.5, .06), (2.0, .10, .035), wood(OLD, 0), (0, 0, 22), r=.005)])]
 def stump(): return [part('s', [Tube([(0, -.25, 0), (0, .05, 0), (0, .30, 0)], [.26, .20, .185], wood(C(.095, .070, .048), 1), sides=8, detail=lambda t, a, P: .02 * np.sin(a * 5 + 1)), Tube([(0, .29, 0), (.0, .315, 0)], [.165, .165], lambda P, *i: (C(.26, .19, .115) * (.7 + .4 * np.sin(np.hypot(P[:, 0], P[:, 2]) * 190))[:, None], .1), sides=8)])]
 def picket():      # a screw picket for the wire
     return [part('p', [Tube([(0, -.75, 0), (0, .68, 0)], [.022, .022], IRON, sides=4)] + [Tube([(0, y, 0), (.05, y + .04, 0), (.0, y + .08, .01)], [.012] * 3, IRON, sides=3) for y in (-.20, .15, .55)])]
@@ -160,7 +171,16 @@ def door():      # into a dugout: y 0 the floor, faces +Z
     s = [Box((.62 * m, .82, 0), (.17, 1.70, .20), wood(LOG, 1, .1), r=.018) for m in (-1, 1)] + [Box((0, 1.74, 0), (1.72, .19, .24), wood(LOG, 0), r=.018), Box((0, .82, -.18), (1.15, 1.66, .06), lambda P, *i: (C(.006, .005, .004), .05), r=.01)] + [Box((-.30 + R.uniform(-.01, .01), 1.02, -.04), (.50, 1.25, .035), cloth(C(.10, .105, .075)), (3, 0, 2), r=.012, detail=lambda u, P: .016 * np.sin(P[:, 0] * 34 + 2 * P[:, 1]))]
     return [part('d', s, 120, .016), part('bags', [bag(-.76 + .51 * j + (.2 if i else 0), 1.92 + .165 * i, -.02 - .05 * i, 0) for i in range(2) for j in range(4)] + [bag(.92 * m, .10 + .165 * i, -.02, 70) for m in (-1, 1) for i in range(5)], 260, .018)]
 
-ALL = {k: (globals()[k], s, k[:2] in ('mg', 'mo', 'fi')) for k, s in dict(wall_a=512, wall_b=512, wall_c=512, lip_a=512, lip_b=512, lip_c=512, step_a=512, step_b=512, step_c=512, board=512, mg_a=512, mg_b=512, mg_c=512, mortar_a=512, mortar_b=512, field_a=1024, field_a_tube=512, field_b=1024, field_b_tube=512, crate=256, shells=512, door=512, stack=512, stump=256, picket=64).items()}
+# ---------- the same things from far away: a few flat strips with the picture of the near one on them
+def strip(profile, x0=-1.03, x1=1.03): return lambda shapes: _me([(x, y, z) for y, z in profile for x in (x0, x1)], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(profile) - 1)])
+def far(of, make): return lambda: [part('f', [s for p in of() for s in p['shapes']], make=make)]
+WALL, LIP, STEP = strip([(-.02, .02), (1.78, .02)]), strip([(-.05, .20), (.28, .08), (.24, -.12), (-.05, -.40)]), strip([(-.95, .62), (.0, .62), (.0, -.74)])
+wall_a_far, wall_b_far, lip_a_far, lip_b_far, step_a_far, step_b_far = far(wall_a, WALL), far(wall_b, WALL), far(lip_a, LIP), far(lip_b, LIP), far(step_a, STEP), far(step_b, STEP)
+stack_far = far(stack, lambda s: plain([Box((0, 0, 0), (1.50, 1.08, .64), None)]))
+stump_far = far(stump, lambda s: plain([Tube([(0, -.25, 0), (0, .31, 0)], [.26, .19], None, sides=4)]))
+FAR = {k + '_far': (globals()[k + '_far'], 128, False) for k in ('wall_a', 'wall_b', 'lip_a', 'lip_b', 'step_a', 'step_b', 'stack', 'stump')}
+ALL = {k: (globals()[k], s, k[:2] in ('mg', 'mo', 'fi')) for k, s in dict(wall_a=512, wall_b=512, wall_c=512, lip_a=512, lip_b=512, lip_c=512, step_a=512, step_b=512, step_c=512, board=512, mg_a=512, mg_b=512, mg_c=512, mortar_a=512, mortar_b=512, field_a=1024, field_a_tube=512, field_b=1024, field_b_tube=512, crate=256, shells=512, door=512, stack=512, roof=1024, stump=256, deck=512, trestle=128, picket=64).items()}
+ALL.update(FAR)
 if __name__ == '__main__':
     a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    for n in a or list(ALL): t0 = time.time(); f, size, gun_ = ALL[n]; R.seed(n); clear(); p = f(); save(n, build(p), p, size, turn=gun_); print('ART %s took %.0f s' % (n, time.time() - t0))
+    for n in a or list(ALL): t0 = time.time(); f, size, gun_ = ALL[n]; R.seed(n.replace('_far', '')); clear(); p = f(); save(n, build(p), p, size, turn=gun_); print('ART %s took %.0f s' % (n, time.time() - t0))
