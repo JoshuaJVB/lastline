@@ -10,12 +10,25 @@ var _hdata := PackedFloat32Array()       # the same for the figures in _bear (se
 var _htex: ImageTexture
 var _t := 0.0
 const M := Garrison.MAX
+const GUARD := ""          # which figures of front/figures.gd; empty = the plain ones
+const BUG := ""
+var crowd: Crowd
+var _cool := PackedFloat32Array()
 
 func setup(battle: Battle) -> void:
-	b = battle; _was = b.men.pos.duplicate(); _data.resize(M * 4); _hdata.resize(maxi(b.men.hands.size() * 2, 1) * 4)
+	b = battle; var fr := b.get_parent() as Front; _dress(fr.arg("guard", GUARD), fr.arg("bug", BUG)); _was = b.men.pos.duplicate(); _data.resize(M * 4); _cool = b.men.cool.duplicate(); _hdata.resize(maxi(b.men.hands.size() * 2, 1) * 4)
 	for i in M: _data[i * 4] = fposmod(i * 0.618, 1.0)
 	_tex = ImageTexture.create_from_image(_img(_data)); _htex = ImageTexture.create_from_image(_img(_hdata)); _t = b.clock
 	_wear(b._men, _tex); _wear(b._bear, _htex)
+
+func _dress(guard: String, bug: String) -> void:
+	if guard != "":
+		var mesh := Figures.man(guard).done(); var old := load("res://shaders/guard.gdshader"); var new := load("res://shaders/man.gdshader")
+		for n: Node in b.get_children() + b.get_parent().get_children():
+			if n is MultiMeshInstance3D and n.material_override is ShaderMaterial and n.material_override.shader == old: n.multimesh.mesh = mesh; n.material_override.shader = new
+	if bug != "":
+		var m: ShaderMaterial = b.horde.material_override; Figures.bug_material(bug, m)
+		crowd = Crowd.new(); b.add_child(crowd); crowd.setup(b.horde, [Figures.bug(bug, 0).done(), Figures.bug(bug, 1).done(), Figures.bug(bug, 2).done()], m)
 
 func _img(d: PackedFloat32Array) -> Image: return Image.create_from_data(d.size() / 4, 1, false, Image.FORMAT_RGBAF, d.to_byte_array())
 
@@ -26,14 +39,21 @@ func _wear(mm: MultiMesh, tex: Texture2D) -> void:
 func _process(_d: float) -> void:            # a child of the battle: runs after its step
 	var dt := b.clock - _t; if dt <= 0.0: return
 	_t = b.clock; var men := b.men; var k := 1.0 - exp(-10.0 * dt); var pos := men.pos; var st := men.state
+	var cool := men.cool; var post := men.post; var posts := men.posts; var why := men.why; var calm := exp(-9.0 * dt); var lower := dt / 5.0
 	for i in M:
-		if st[i] == Garrison.NONE: continue
-		var j := i * 4; var v := _data[j + 1]
+		if st[i] == Garrison.NONE or st[i] == Garrison.DOWN: continue
+		var j := i * 4; var v := _data[j + 1]; var kick := fposmod(_data[j + 3], 1.0) * calm; var up := _data[j + 2]; var job := 0.0      # up: 1 and more = just fired, sinks for 5 s
+		if cool[i] > _cool[i] + 0.3: kick = 0.49; up = 2.0
+		elif up > 0.0: up = maxf(up - lower, 0.0)
+		_cool[i] = cool[i]
+		if st[i] == Garrison.POST and post[i] >= 0 and posts[post[i]].gun >= 0: job = 2.0; up = 1.0
+		_data[j + 2] = up; _data[j + 3] = job + kick
 		if st[i] != Garrison.GO and v == 0.0: _was[i] = pos[i]; continue
 		var e := pos[i] - _was[i]; _was[i] = pos[i]; var gone := sqrt(e.x * e.x + e.z * e.z)
 		if gone > 3.0: gone = 0.0              # put somewhere else, not walked
 		v += (gone / dt - v) * k; if v < 0.05: v = 0.0
 		_data[j + 1] = v; _data[j] = fposmod(_data[j] + gone / (1.0 + 0.32 * v), 1.0)      # the shader works out the same step length
 	for n in men.hands.size():
-		var h := men.hands[n]; var i := maxi(h.man, 0); _hdata[n * 8] = _data[i * 4] + 0.5; _hdata[n * 8 + 1] = _data[i * 4 + 1] if h.bearer else 0.0
+		var h := men.hands[n]; var i := maxi(h.man, 0); _hdata[n * 8] = _data[i * 4] + 0.5; _hdata[n * 8 + 1] = _data[i * 4 + 1] if h.bearer else 0.0; _hdata[n * 8 + 3] = 1.0
+		if h.man >= 0: _data[i * 4 + 3] = 1.0 if h.bearer else 0.0; _data[i * 4 + 2] = 0.0
 	_tex.update(_img(_data)); _htex.update(_img(_hdata))
