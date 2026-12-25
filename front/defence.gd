@@ -1,5 +1,5 @@
 class_name Defence extends RefCounted
-## The Guard looks at the land and works out its own defence. It is told nothing about rivers or woods, only what can be seen from where.
+## The Guard looks at the land and works out its own defence. It is told nothing about rivers, only what can be seen from where, and where the trees stand.
 ## All numbers are ours: first guesses, sized after the closer spaced real trench systems (lines 50-100 m apart).
 
 const LINES := 5             # front, three behind it, last
@@ -9,6 +9,8 @@ const EYE := 1.0             # a man on the firing step, above the ground before
 const BUG := 1.0
 const REACH := 110.0         # heavy stubber
 const ARC := 0.6             # rad either side
+const CLEAR := REACH         # m of trees felled ahead of the front trench: as far as its guns reach, so no wood stands inside their range
+const TIMBER := 6.0          # what a front trench with nothing but trees ahead of it costs: it would rather go where there is less to fell
 const GUNS := [16, 14, 13, 10, 7]            # heavy stubbers per line; 64 is what the shader has places for
 const DEEPEST := 170.0       # m, as far back as the last line may go: the artillery stands behind it
 const TUBES := 12
@@ -54,7 +56,7 @@ func cell_pos(k: int) -> Vector2: return Vector2(-HALF + (k % tw + 0.5) * TG, TO
 func plan(l: Land) -> void:
 	land = l
 	_line(0, func(x: float) -> Vector2: return Vector2(-66, 48) + Vector2.ONE * Land.NORTH, _front_cost, 9.0)
-	var grown := land.wood.duplicate(); _fell(func(d: float, _p: Vector2) -> bool: return d > -38.0, grown)       # judged as if it were all felled
+	var grown := land.wood.duplicate(); _fell(func(d: float, _p: Vector2) -> bool: return d > -CLEAR, grown)       # judged as if it were all felled
 	for i in range(1, LINES):
 		var far := DEEPEST - (LINES - 1 - i) * 42.0      # leaves room for the lines still to come
 		_line(i, func(x: float) -> Vector2: var z := z_at(i - 1, x); var to := minf(z + 76.0, far); return Vector2(minf(z + 42.0, to - 12.0), to), _second_cost.bind(i - 1) if i < LINES - 1 else _last_cost.bind(i - 1), 7.0 if i < LINES - 1 else 5.0)
@@ -102,12 +104,12 @@ func _steep(p: Vector2) -> float: return Vector2(land.ground(p.x + 2, p.y) - lan
 
 ## The front looks for ground that sees the approaches, near ones most: what hides close by is what kills you.
 func _front_cost(p: Vector2) -> float:
-	var e := at(p, EYE); var got := 0.0; var all := 0.0
+	var e := at(p, EYE); var got := 0.0; var all := 0.0; var trees := 0.0
 	for r: float in [15.0, 30.0, 45.0, 60.0, 80.0, 100.0]:
 		for a in range(-3, 4):
-			var q := p + Vector2(sin(a * 0.3), -cos(a * 0.3)) * r; var w := 1.6 - r * 0.01; all += w
+			var q := p + Vector2(sin(a * 0.3), -cos(a * 0.3)) * r; var w := 1.6 - r * 0.01; all += w; trees += w * float(land.in_wood(q.x, q.y))
 			if land.sees(e, at(q, BUG)): got += w
-	return 10.0 * (1.0 - got / all) + 8.0 * _steep(p) + (3.0 if land.in_wood(p.x, p.y) else 0.0)
+	return 10.0 * (1.0 - got / all) + 8.0 * _steep(p) + TIMBER * trees / all + (3.0 if land.in_wood(p.x, p.y) else 0.0)
 
 func _seen_from_enemy(p: Vector2) -> float:
 	var n := 0; var z := z_at(0, clampf(p.x, -HALF, HALF))
@@ -163,11 +165,8 @@ func _bays(raw: PackedVector2Array, wide: float, every: float) -> PackedVector2A
 
 func near_line(p: Vector2, i: int) -> float: return p.y - z_at(i, clampf(p.x, -HALF, HALF))
 
-## Felled: everything from 38 m before the front trench to the second line, and a strip before each line behind that. Woods between the rear lines stay where they can.
-func _in_the_way(d: float, p: Vector2) -> bool:
-	if d > -38.0 and near_line(p, 1) < 8.0: return true
-	for i in range(2, LINES): var e := near_line(p, i); if e > -26.0 and e < 6.0: return true
-	return false
+## Felled: everything the guns could otherwise reach ahead of the front trench, and everything between the lines: once a trench is lost, the next one needs a clear view too.
+func _in_the_way(d: float, p: Vector2) -> bool: return d > -CLEAR and near_line(p, LINES - 1) < 6.0
 
 ## The Guard needs timber and a view.
 func _fell(which: Callable, grown: PackedByteArray) -> void:
