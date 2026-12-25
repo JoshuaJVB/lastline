@@ -26,7 +26,7 @@ func _process(_d: float) -> void:
 	set_process(false)
 	for k in 12:
 		var w := 0; var c := 0; var near := 999.0; var hid := 0
-		for j in Field.GH: for i in Field.GW:
+		for j in Land.ROWS: for i in Field.GW:
 			var x := i * 2.0 - 449.0; var z := j * 2.0 - 499.0
 			if absf(x) > 439.0 or Garrison.sec_of(x) != k: continue
 			var d := -m.plan.near_line(Vector2(x, z), 0)
@@ -36,7 +36,7 @@ func _process(_d: float) -> void:
 		var falls := f.men.log.filter(func(e): return e[1] == "back" and e[2] == k); var first: float = falls[0][0] if falls.size() else -1.0
 		print("WOODS land %d sector %2d wood %3.0f%% near %4.0f hidden %3.0f%% first fall %4.0f falls %d | bugs ahead %4.0f in woods %4.0f" % [Front.number, k + 1, 100.0 * w / c, near, 100.0 * hid / c, first, falls.size(), all[k] / maxi(looks, 1), inw[k] / maxi(looks, 1)])
 	var far := 0; var rear := 0; var all_rear := 0     # woods further out, which the swarm can still use; and trees left standing between the trenches
-	for j in Field.GH: for i in Field.GW:
+	for j in Land.ROWS: for i in Field.GW:
 		var p := Vector2(i * 2.0 - 449.0, j * 2.0 - 499.0); if absf(p.x) > 439.0: continue
 		var d := m.plan.near_line(p, 0); var w := int(m.land.wood[j * Field.GW + i])
 		if d < -110.0 and d > -190.0: far += w

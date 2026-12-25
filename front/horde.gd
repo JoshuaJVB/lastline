@@ -2,9 +2,9 @@ class_name Horde extends MultiMeshInstance3D
 ## CPU handle on shaders/horde.glsl. Everything read back is a few frames late.
 
 const CW := 113
-const CH := 90
+const CH := 180
 const MEN := 1536                    # as in the shader
-var n := 200000                      # places, the dead included; below 262144, the shader packs them in 18 bits
+var n := 260000                      # places, the dead included; below 262144, the shader packs them in 18 bits
 var coarse := PackedInt32Array()     # per 8 m cell: bugs a machine gun could hit; then every bug
 var targets := PackedVector4Array()  # the bug each man would shoot at, w 0 = none in sight
 var out := PackedInt32Array()        # see Out in the shader
@@ -30,18 +30,21 @@ var _set: RID
 var _shader: RID
 var _frame := 0
 var _busy := false
+var _slice := -1                     # which part of the look around is next, -1 = none under way
+const SLICES := 4                   # as in the shader
+const FIGHT_Z := 150.0               # as in the shader
 
 func setup(field: Field) -> void:
 	coarse.resize(CW * CH * 2); out.resize(3352); targets.resize(MEN); cols.resize(226); nodes.resize(4)
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
-	mm.mesh = Shapes.xeno(); mm.instance_count = n; mm.custom_aabb = AABB(Vector3(-450, -20, -500), Vector3(900, 80, 740))
+	mm.mesh = Shapes.xeno(); mm.instance_count = n; mm.custom_aabb = AABB(Vector3(-450, -20, -500), Vector3(900, 80, 1460))
 	multimesh = mm; material_override = Shapes.mat("res://shaders/xeno.gdshader")
 	RenderingServer.call_on_render_thread(_init_gpu.bind(field))
 
 func _init_gpu(field: Field) -> void:
 	_rd = RenderingServer.get_rendering_device()
 	_shader = _rd.shader_create_from_spirv((load("res://shaders/horde.glsl") as RDShaderFile).get_spirv()); _pipe = _rd.compute_pipeline_create(_shader)
-	var c := Field.GW * Field.GH
+	var c := Field.GW * Land.ROWS
 	_buf = [_mk(n * 64), RenderingServer.multimesh_get_buffer_rd_rid(multimesh.get_rid()), _mk(c * 4), _mk(c * 4), _mk(c * 4, field.flags.to_byte_array()),
 		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 12), _mk(39056), _mk(37984)]
 	var us: Array[RDUniform] = []
@@ -64,13 +67,16 @@ func step(dt: float) -> void:
 
 func _step_gpu(dt: float, data: PackedByteArray, sent: Array, look: bool) -> void:
 	_rd.buffer_update(_buf[8], 0, data.size(), data)
-	var c := Field.GW * Field.GH; var p := []
-	if look: p.append([8, c])
+	var c := Field.GW * Land.ROWS; var band := Field.GW * (int((FIGHT_Z + 500.0) / 2.0) + 1); var p := []; var done := false
+	if look and _slice < 0: _slice = 0
+	if vis.is_empty() and _slice == 0: for s in SLICES: p.append([8, band, s]); done = s == SLICES - 1      # the first look is a whole one
+	elif _slice >= 0: p.append([8, band, _slice]); _slice += 1; done = _slice == SLICES
+	if done: _slice = -1
 	p += [[0, c], [1, n]]
-	for i in 8: p.append([2, c])
+	for i in 8: p.append([2, band])
 	if not sent.is_empty(): p += [[5, n], [6, n]]
 	p += [[7, n], [9, n], [10, MEN]]; _dispatch(p, dt)
-	if look: _rd.buffer_get_data_async(_buf[7], _on_vis, 0, c * 4)
+	if done: _rd.buffer_get_data_async(_buf[7], _on_vis, 0, c * 4)
 	if not sent.is_empty(): _rd.buffer_get_data_async(_buf[9], _on_rays.bind(sent))
 	if not _busy:
 		_busy = true
@@ -101,7 +107,7 @@ func _dispatch(passes: Array, dt: float) -> void:
 	if prof_on: _timed(passes, dt); return
 	var cl := _rd.compute_list_begin(); _rd.compute_list_bind_compute_pipeline(cl, _pipe); _rd.compute_list_bind_uniform_set(cl, _set, 0)
 	for p in passes:
-		var pc := PackedByteArray(); pc.resize(32); pc.encode_float(0, dt); pc.encode_float(4, time); pc.encode_u32(8, p[0]); pc.encode_u32(12, n); pc.encode_u32(16, _frame); pc.encode_float(20, prefill); pc.encode_float(28, 0.0)
+		var pc := PackedByteArray(); pc.resize(32); pc.encode_float(0, dt); pc.encode_float(4, time); pc.encode_u32(8, p[0]); pc.encode_u32(12, n); pc.encode_u32(16, _frame); pc.encode_float(20, prefill); pc.encode_float(24, p[2] if p.size() > 2 else 0.0); pc.encode_float(28, 0.0)
 		_rd.compute_list_set_push_constant(cl, pc, 32); _rd.compute_list_dispatch(cl, ceili(p[1] / 64.0), 1, 1); _rd.compute_list_add_barrier(cl)
 	_rd.compute_list_end()
 

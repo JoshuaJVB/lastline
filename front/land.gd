@@ -2,7 +2,9 @@ class_name Land extends Field
 ## Natural ground, made before anyone digs: rolling land, a low ridge across it, a river that enters at one edge and leaves at the other,
 ## a side stream that joins it, woods, shell craters. Nothing here knows about the defence. North (-Z) is the enemy. Shapes and sizes are ours.
 
-const NORTH := -100.0       # m everything the fighting is about was moved north, to leave room for lines and guns behind it
+const NORTH := -150.0       # z the ridge runs along. The front lies on the slope before it, among the gullies; everything south of z 100 is open country for now
+const DEEP := 1440           # m from the enemy's edge (z -500) to the Guard's rear (z 940): Field's own 720 is for the older scenes
+const ROWS := 720            # the same in 2 m cells
 const BED := 5.0             # m, half the width of the river bed
 var seed_ := 1
 var bed_kind := PackedFloat32Array()    # >0 river stones, <0 forest floor
@@ -11,6 +13,19 @@ var wood := PackedByteArray()           # per 2 m cell: trees there
 var stream: Array[Vector3] = []         # the side stream, from its mouth up
 var trees: Array[Vector3] = []
 var _a := PackedFloat32Array()
+
+func ground(x: float, z: float) -> float:
+	var q := Vector2(clampf(x + 450.0, 0, W - 2), clampf(z + 500.0, 0, DEEP - 2))
+	var i := int(q.x); var j := int(q.y); var f := q.x - i; var g := q.y - j; var k := j * W + i
+	return lerpf(lerpf(height[k], height[k + 1], f), lerpf(height[k + W], height[k + W + 1], f), g)
+func cell_of(p: Vector2) -> Vector2i: return Vector2i(clampi(int((p.x + 450.0) / 2.0), 0, GW - 1), clampi(int((p.y + 500.0) / 2.0), 0, ROWS - 1))
+
+## In squares, so that what is behind the camera costs nothing.
+func _ground_mesh() -> void:
+	var pm := PlaneMesh.new(); pm.size = Vector2(150, 144); pm.subdivide_width = 149; pm.subdivide_depth = 143; pm.material = mats.ground; pm.custom_aabb = AABB(Vector3(-75, -25, -72), Vector3(150, 90, 144))
+	for j in 10: for i in 6:
+		var mi := MeshInstance3D.new(); mi.mesh = pm; mi.position = Vector3(i * 150.0 - 375.0, 0, j * 144.0 - 428.0); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
+	var far := MeshInstance3D.new(); var fp := PlaneMesh.new(); fp.size = Vector2(6000, 6000); far.mesh = fp; far.position.y = -30.0; far.material_override = _m(Color(0.10, 0.08, 0.065)); add_child(far)
 
 ## Middle of the river at a given z. One value for every z, so it cannot stop half way.
 func river_x(z: float) -> float:
@@ -24,15 +39,16 @@ func in_bed(x: float, z: float) -> bool: return river_off(x, z) < BED + 1.0
 func make(s: int) -> void:
 	seed_ = s; var r := RandomNumberGenerator.new(); r.seed = 1000 + s
 	_a = PackedFloat32Array([r.randf_range(-70, 70), r.randf_range(18, 38), r.randf() * TAU, r.randf_range(6, 12), r.randf() * TAU])
-	height.resize(W * H); bed_kind.resize(W * H); mask.resize(W * H); flags.resize(GW * GH); wood.resize(GW * GH)
+	height.resize(W * DEEP); bed_kind.resize(W * DEEP); mask.resize(W * DEEP); flags.resize(GW * ROWS); wood.resize(GW * ROWS)
 	var no := FastNoiseLite.new(); no.seed = s * 13; no.frequency = 0.006; no.fractal_octaves = 4
 	var rz := r.randf_range(-12, 14); var rt := r.randf_range(-0.09, 0.09); var rp := r.randf() * TAU; var tall := r.randf_range(9, 14)
-	for j in H:
+	var r2 := RandomNumberGenerator.new(); r2.seed = 7000 + s; var tall2 := r2.randf_range(9, 14); var rt2 := r2.randf_range(-0.07, 0.07); var rp2 := r2.randf() * TAU      # a second ridge far behind: where a next position would go
+	for j in DEEP:
 		var z := j - 500.0; var cx := river_x(z); var by := river_y(z); var sl := river_x(z + 1.0) - river_x(z - 1.0); var sq := 1.0 / sqrt(1.0 + sl * sl * 0.25)
 		for i in W:
 			var x := i - 450.0; var q := (z - NORTH - rz - x * rt - 14.0 * sin(x * 0.017 + rp)) / 48.0
-			var n := no.get_noise_2d(x, z)
-			var land := 3.0 + (z - 220.0) * 0.011 + n * 13.0 + tall * exp(-q * q) * (0.85 + n * 0.5)
+			var n := no.get_noise_2d(x, z); var q2 := (z - 430.0 - x * rt2 - 16.0 * sin(x * 0.014 + rp2)) / 55.0
+			var land := 3.0 + (z - 220.0) * 0.011 + n * 13.0 + tall * exp(-q * q) * (0.85 + n * 0.5) + tall2 * exp(-q2 * q2) * (0.85 + n * 0.5)
 			var d := absf(x - cx) * sq + n * 5.0 * smoothstep(8.0, 25.0, absf(x - cx) * sq)
 			var v := by + 2.8 * smoothstep(BED, BED + 3.5, d) + maxf(d - BED - 3.5, 0.0) * 0.13 + pow(maxf(d - 30.0, 0.0), 2.0) * 0.004     # bed, bank, valley side
 			var t := clampf(0.5 + (v - land) / 6.0, 0.0, 1.0)
@@ -41,8 +57,9 @@ func make(s: int) -> void:
 	_side_stream(r)
 	_gullies(r)
 	for c in 190: _crater(r, r.randf_range(-435, 435), NORTH + r.randf_range(-270, -45), r.randf_range(2.5, 7.0))
-	for c in 70: _crater(r, r.randf_range(-435, 435), r.randf_range(-130, 190), r.randf_range(2.0, 4.5))     # long shots behind the front
-	_woods(r, no)
+	for c in 70: _crater(r, r.randf_range(-435, 435), NORTH + r.randf_range(-30, 290), r.randf_range(2.0, 4.5))     # long shots behind the front
+	for c in 45: _crater(r2, r2.randf_range(-435, 435), r2.randf_range(140, 900), r2.randf_range(2.0, 4.0))
+	_woods(r, no, 15, NORTH - 190.0, NORTH + 260.0); _woods(r2, no, 16, 180.0, 870.0)
 
 ## Cuts back from the river into the higher land, rising until it runs out at the top.
 func _side_stream(r: RandomNumberGenerator) -> void:
@@ -57,7 +74,7 @@ func _side_stream(r: RandomNumberGenerator) -> void:
 			for dj in range(-14, 15):
 				for di in range(-14, 15):
 					var i := i0 + di; var j := j0 + dj
-					if i < 0 or j < 0 or i >= W or j >= H: continue
+					if i < 0 or j < 0 or i >= W or j >= DEEP: continue
 					var d := Vector2(i - 450.0 - p.x, j - 500.0 - p.z).length(); var q := j * W + i
 					height[q] = minf(height[q], p.y + 2.2 * smoothstep(1.8, 4.5, d) + maxf(d - 4.5, 0.0) * 0.32)
 					bed_kind[q] = maxf(bed_kind[q], 0.8 * smoothstep(2.6, 1.2, d))
@@ -77,7 +94,7 @@ func _gullies(r: RandomNumberGenerator) -> void:
 ## heading: 0 = downhill, to the north. A branch (from given) is walked from its mouth upwards.
 func _wash(r: RandomNumberGenerator, x: float, z: float, heading: float, far: float, deep: float, from := 999.0) -> Array[Vector3]:
 	var way: Array[Vector3] = []; var y := from; var ph := r.randf() * TAU; var wl := r.randf_range(0.075, 0.11); var s := 0.0
-	while s < far and z > -470.0 and absf(x) < 440.0:
+	while s < far and z > -488.0 and absf(x) < 440.0:
 		var g := ground(x, z)
 		if from > 900.0: y = minf(y - 0.02, g - deep * smoothstep(0.0, 30.0, s))
 		else: y = maxf(y + 0.05, g - deep * smoothstep(far, far * 0.6, s))
@@ -86,7 +103,7 @@ func _wash(r: RandomNumberGenerator, x: float, z: float, heading: float, far: fl
 	for k in way.size() - 1:
 		for t: float in [0.0, 0.5]:
 			var p := way[k].lerp(way[k + 1], t); var i0 := int(p.x + 450.0); var j0 := int(p.z + 500.0)
-			for j in range(maxi(j0 - 9, 0), mini(j0 + 10, H)): for i in range(maxi(i0 - 9, 0), mini(i0 + 10, W)):
+			for j in range(maxi(j0 - 9, 0), mini(j0 + 10, DEEP)): for i in range(maxi(i0 - 9, 0), mini(i0 + 10, W)):
 				var d := Vector2(i - 450.0 - p.x, j - 500.0 - p.z).length(); var q := j * W + i
 				if d < 9.0: height[q] = minf(height[q], p.y + 4.6 * smoothstep(2.0, 5.6, d) + maxf(d - 5.6, 0.0) * 1.4); mask[q] = minf(mask[q], -0.35 * smoothstep(4.0, 1.0, d))
 	return way
@@ -100,11 +117,11 @@ func _crater(_r: RandomNumberGenerator, cx: float, cz: float, r: float) -> void:
 			if d > 1.6: continue
 			height[k] += (-0.30 * r * (1.0 - d * d) if d < 1.0 else 0.10 * r * sin((d - 1.0) / 0.6 * PI)); mask[k] = minf(mask[k], -(1.1 - d) if d < 1.1 else 0.0)
 
-func _woods(r: RandomNumberGenerator, no: FastNoiseLite) -> void:
+func _woods(r: RandomNumberGenerator, no: FastNoiseLite, most: int, from: float, to: float) -> void:
 	var spots: Array[Vector3] = []
 	for k in 160:
-		if spots.size() >= 15: break
-		var p := Vector3(r.randf_range(-390, 390), r.randf_range(26, 46), NORTH + r.randf_range(-190, 260))
+		if spots.size() >= most: break
+		var p := Vector3(r.randf_range(-390, 390), r.randf_range(26, 46), r.randf_range(from, to))
 		if river_off(p.x, p.z) < p.y * 0.8: continue
 		var ok := true
 		for q in spots: ok = ok and Vector2(p.x - q.x, p.z - q.z).length() > p.y + q.y
@@ -118,7 +135,7 @@ func _woods(r: RandomNumberGenerator, no: FastNoiseLite) -> void:
 					for a in 2: for b in 2: bed_kind[(j * 2 + a) * W + i * 2 + b] = -1.0
 					if r.randf() < 0.20: trees.append(Vector3(x + r.randf_range(-0.9, 0.9), 0, z + r.randf_range(-0.9, 0.9)))
 
-func in_wood(x: float, z: float) -> bool: return wood[clampi(int((z + 500.0) / 2.0), 0, GH - 1) * GW + clampi(int((x + 450.0) / 2.0), 0, GW - 1)] == 1
+func in_wood(x: float, z: float) -> bool: return wood[clampi(int((z + 500.0) / 2.0), 0, ROWS - 1) * GW + clampi(int((x + 450.0) / 2.0), 0, GW - 1)] == 1
 
 ## Can someone at a see b? Ground stops it; so do 14 m of trees.
 func sees(a: Vector3, b: Vector3) -> bool:
@@ -132,11 +149,11 @@ func sees(a: Vector3, b: Vector3) -> bool:
 	return true
 
 func show_ground() -> void:
-	var rg := PackedFloat32Array(); rg.resize(W * H * 3)
-	for k in W * H: rg[k * 3] = height[k]; rg[k * 3 + 1] = mask[k]; rg[k * 3 + 2] = bed_kind[k]
+	var rg := PackedFloat32Array(); rg.resize(W * DEEP * 3)
+	for k in W * DEEP: rg[k * 3] = height[k]; rg[k * 3 + 1] = mask[k]; rg[k * 3 + 2] = bed_kind[k]
 	mats.ground = Shapes.mat("res://shaders/land.gdshader")
-	mats.ground.set_shader_parameter("hm", ImageTexture.create_from_image(Image.create_from_data(W, H, false, Image.FORMAT_RGBF, rg.to_byte_array())))
-	_ground_mesh(); (get_child(get_child_count() - 1) as Node3D).position.y = -30.0
+	mats.ground.set_shader_parameter("hm", ImageTexture.create_from_image(Image.create_from_data(W, DEEP, false, Image.FORMAT_RGBF, rg.to_byte_array())))
+	_ground_mesh()
 
 ## Trees, once the Guard has cut what stood in its way.
 func show_trees() -> void:

@@ -13,7 +13,7 @@ const TOUGH := 10.0             # blows a man takes; 4 a second at most
 const WALK := 3.2               # m/s through a trench
 const RUN := 5.0                # falling back or going forward. A bug does 6-8
 const RIFLE_EVERY := 0.7
-const RIFLE_RANGE := 60.0
+const RIFLE_RANGE := 110.0
 const GUN_RATE := 30.0
 const GUN_TURN := 0.8
 const GUN_SPREAD := 0.008
@@ -242,7 +242,7 @@ func _squad() -> void:
 	for a in 10:
 		var o := posts.find(rests[best * 10 + a]); if posts[o].man >= 0: continue
 		var i := _born(o); if i < 0: return
-		var z := 212.0 + a % 2 * 2.0; var x := posts[o].at.x; pos[i] = Vector3(x, land.ground(x, z), z); state[i] = GO; why[i] = HOLD; wait[i] = 0.0; walked[i] = 0.0; way[i] = PackedVector2Array([Vector2(x, z), Vector2(x, posts[o].at.z)])
+		var z := 180.0 + a % 2 * 2.0; var x := posts[o].at.x; pos[i] = Vector3(x, land.ground(x, z), z); state[i] = GO; why[i] = HOLD; wait[i] = 0.0; walked[i] = 0.0; way[i] = PackedVector2Array([Vector2(x, z), Vector2(x, posts[o].at.z)])
 
 ## Where a held trench runs into a lost one, a barricade goes up. Only to be seen so far: bugs do not notice it.
 func _blocks() -> void:

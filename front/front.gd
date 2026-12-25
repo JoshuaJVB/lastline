@@ -31,11 +31,11 @@ func _ready() -> void:
 	land = Land.new(); add_child(land); land.make(number); var t1 := Time.get_ticks_msec()
 	plan = Defence.new(); plan.plan(land); var t2 := Time.get_ticks_msec(); land.show_ground(); land.show_trees(); _build(); took = Time.get_ticks_msec() - t; print("FRONT times land %d plan %d show %d ms" % [t1 - t, t2 - t1, took - (t2 - t)])
 	cam.ground = land.ground; cam.trench_z = func(x: float) -> float: return plan.z_at(0, x)
-	cam.far_out = 480.0; cam.set_tactical(true); overview(); cam._place(1.0); cam.set_process(true); _overlay(); show_view(0); _battle()
+	cam.far_out = 700.0; cam.rear = 880.0; cam.set_tactical(true); overview(); cam._place(1.0); cam.set_process(true); _overlay(); show_view(0); _battle()
 	help.text = "Left click a shell (test tool)   - / + smaller or bigger flood   J where the fighting is worst   V gun cover / mortars / off\nN another land   R again   L the two-trench test   Space pause   T speed   H hide text\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera"
 	var tst := arg("test", ""); if tst != "": add_child((load("res://tests/%s.gd" % tst) as GDScript).new())
 
-func overview() -> void: cam.set_tactical(true); cam.focus = Vector3(0, 0, -30); cam.dist = 400.0; cam.turn = 0.0
+func overview() -> void: cam.set_tactical(true); cam.focus = Vector3(0, 0, -140); cam.dist = 400.0; cam.turn = 0.0
 
 func _label(p: int, o: Vector2) -> Label:
 	var l := Label.new(); l.set_anchors_preset(p); l.position += o; l.add_theme_font_size_override("font_size", 17); l.add_theme_color_override("font_outline_color", Color.BLACK); l.add_theme_constant_override("outline_size", 5); ui.add_child(l); return l

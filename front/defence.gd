@@ -7,15 +7,16 @@ const HALF := 440.0          # m either side of the middle: the lines run off bo
 const COL := 10.0            # one decision every 10 m along the front
 const EYE := 1.0             # a man on the firing step, above the ground before digging
 const BUG := 1.0
-const REACH := 110.0         # heavy stubber
+const REACH := 210.0         # heavy stubber. Real tripod guns do 800 m and more, the Only War roleplaying game says 100: ours lies between, for a map this size
 const ARC := 0.6             # rad either side
-const CLEAR := REACH         # m of trees felled ahead of the front trench: as far as its guns reach, so no wood stands inside their range
+const CLEAR := 110.0         # m of trees felled ahead of the front trench. Not as far as the guns reach: woods further out stay the swarm's
 const TIMBER := 6.0          # what a front trench with nothing but trees ahead of it costs: it would rather go where there is less to fell
 const GUNS := [16, 14, 13, 10, 7]            # heavy stubbers per line; 64 is what the shader has places for
-const DEEPEST := 170.0       # m, as far back as the last line may go: the artillery stands behind it
+const DEEPEST := 60.0       # m, as far back as the last line may go: the artillery stands behind it
 const TUBES := 12
+const MARKED := 150.0        # m ahead of the front trench the mortars are laid on in advance
 const BATTERIES := 4         # of four guns each
-const TOP := -230.0          # where the grid of ground to be covered begins
+const TOP := -488.0          # where the grid of ground to be covered begins
 const TG := 6.0              # grid of ground to be covered
 
 class Gun:
@@ -28,6 +29,9 @@ class Spot:                  # a place a gun could stand
 	var line: int
 	var cells := PackedInt32Array()
 	var yaws := PackedFloat32Array()
+	var into := PackedByteArray()       # 1 = in or just behind the line before it
+	var value := 0.0         # the best it can add now, and turned which way
+	var turn := 0.0
 
 var land: Land
 var lines: Array[PackedVector2Array] = []    # front to last: dug path, a point a metre
@@ -55,7 +59,7 @@ func cell_pos(k: int) -> Vector2: return Vector2(-HALF + (k % tw + 0.5) * TG, TO
 
 func plan(l: Land) -> void:
 	land = l
-	_line(0, func(x: float) -> Vector2: return Vector2(-66, 48) + Vector2.ONE * Land.NORTH, _front_cost, 9.0)
+	_line(0, func(x: float) -> Vector2: return Vector2(-126, -12) + Vector2.ONE * Land.NORTH, _front_cost, 9.0)
 	var grown := land.wood.duplicate(); _fell(func(d: float, _p: Vector2) -> bool: return d > -CLEAR, grown)       # judged as if it were all felled
 	for i in range(1, LINES):
 		var far := DEEPEST - (LINES - 1 - i) * 42.0      # leaves room for the lines still to come
@@ -191,7 +195,7 @@ func _guns() -> void:
 	for x in range(-430, 431, 20): eyes.append(at(Vector2(x, z_at(0, x)), EYE))
 	for k in tw * th:
 		var p := cell_pos(k); var d := near_line(p, 0)
-		if d < -105.0 or near_line(p, LINES - 1) > -4.0: continue
+		if d < 5.0 - REACH or near_line(p, LINES - 1) > -4.0: continue
 		if near_line(p, 1) > -4.0: weight[k] = 1.5; continue
 		var n := 0; var got := 0
 		for e in eyes: if absf(e.x - p.x) < 70.0: n += 1; got += int(land.sees(e, at(p, BUG)))
@@ -205,24 +209,25 @@ func _guns() -> void:
 	var which := PackedInt32Array()
 	for i in LINES: for g: int in GUNS[i]: which.append(i)
 	for i in which:
-		var best := 0.0; var bs: Spot; var by := 0.0
-		for s in spots:
-			if s.line != i: continue
-			var crowd := 1.0
-			for o in guns: if o.line == i: crowd *= smoothstep(12.0, 45.0, o.pos.distance_to(s.pos))
-			if crowd <= 0.0: continue
-			for y: float in [-0.9, -0.6, -0.3, 0.0, 0.3, 0.6, 0.9]:
-				var v := 0.0
-				for c in s.cells.size():
-					if absf(s.yaws[c] - y) > ARC: continue
-					var k := s.cells[c]; var w: float = weight[k] * [1.0, 0.45, 0.15, 0.05][mini(cover[k], 3)]
-					if i > 0: var d := near_line(cell_pos(k), i - 1); w *= 5.0 if d > -7.0 and d < 40.0 else 0.4
-					v += w
-				if v * crowd > best: best = v * crowd; bs = s; by = y
+		var best := 0.0; var bs: Spot; var by := 0.0; var mine := spots.filter(func(s: Spot) -> bool: return s.line == i)
+		var job2 := WorkerThreadPool.add_group_task(func(n: int) -> void: _worth(mine[n], i), mine.size()); WorkerThreadPool.wait_for_group_task_completion(job2)
+		for s: Spot in mine: if s.value > best: best = s.value; bs = s; by = s.turn
 		if bs == null: continue
 		var gun := Gun.new(); gun.pos = bs.pos; gun.yaw = by; gun.line = i
 		for c in bs.cells.size(): if absf(bs.yaws[c] - by) <= ARC: gun.sees.append(bs.cells[c]); cover[bs.cells[c]] += 1
 		guns.append(gun)
+
+func _worth(s: Spot, i: int) -> void:
+	s.value = 0.0; var crowd := 1.0
+	for o in guns: if o.line == i: crowd *= smoothstep(12.0, 45.0, o.pos.distance_to(s.pos))
+	if crowd <= 0.0: return
+	var turns := [-0.9, -0.6, -0.3, 0.0, 0.3, 0.6, 0.9]; var sum := PackedFloat32Array(); sum.resize(7)
+	for c in s.cells.size():
+		var k := s.cells[c]; var w: float = weight[k] * (1.0 if cover[k] == 0 else 0.45 if cover[k] == 1 else 0.15 if cover[k] == 2 else 0.05)
+		if i > 0: w *= 5.0 if s.into[c] else 0.4
+		var y := s.yaws[c]
+		for t in 7: if absf(y - turns[t]) <= ARC: sum[t] += w
+	for t in 7: if sum[t] * crowd > s.value: s.value = sum[t] * crowd; s.turn = turns[t]
 
 ## What a gun standing here could hit. Only reads, so many can be worked out at once.
 func _look(s: Spot) -> void:
@@ -233,7 +238,7 @@ func _look(s: Spot) -> void:
 		var q := cell_pos(k); var v := q - p; var l := v.length()
 		if l > REACH or l < 5.0 or v.y > 2.0: continue
 		var a := atan2(v.x, -v.y)
-		if absf(a) < 1.6 and land.sees(s.pos, at(q, BUG)): s.cells.append(k); s.yaws.append(a)
+		if absf(a) < 1.6 and land.sees(s.pos, at(q, BUG)): s.cells.append(k); s.yaws.append(a); var d := near_line(q, s.line - 1) if s.line > 0 else 0.0; s.into.append(int(s.line > 0 and d > -7.0 and d < 40.0))
 
 ## Field guns stand by fours behind the last line, side by side on flat ground.
 func _batteries() -> void:
@@ -250,8 +255,8 @@ func _batteries() -> void:
 ## Mortars take the ground no gun reaches. They stand where the enemy cannot see them.
 func _mortars() -> void:
 	var left := PackedFloat32Array(); left.resize(weight.size())
-	for k in weight.size(): left[k] = weight[k] if cover[k] == 0 and near_line(cell_pos(k), 0) < -8.0 else 0.0
-	for m in 22:
+	for k in weight.size(): left[k] = weight[k] if cover[k] == 0 and near_line(cell_pos(k), 0) < -8.0 and near_line(cell_pos(k), 0) > -MARKED else 0.0
+	for m in 30:
 		var best := 4.0; var bp := Vector2.ZERO
 		for k in left.size():
 			if left[k] <= 0.0: continue
@@ -295,7 +300,7 @@ func _wire() -> void:
 	if run.size() > 1: wire.append(run)
 
 func _dig() -> void:
-	var W := Field.W; var d := PackedFloat32Array(); d.resize(W * Field.H); d.fill(99.0); var base := PackedFloat32Array(); base.resize(W * Field.H); var bed := PackedByteArray(); bed.resize(W * Field.H); var rise := PackedFloat32Array(); rise.resize(W * Field.H); var low := PackedFloat32Array(); low.resize(W * Field.H)
+	var W := Field.W; var d := PackedFloat32Array(); d.resize(W * Land.DEEP); d.fill(99.0); var base := PackedFloat32Array(); base.resize(W * Land.DEEP); var bed := PackedByteArray(); bed.resize(W * Land.DEEP); var rise := PackedFloat32Array(); rise.resize(W * Land.DEEP); var low := PackedFloat32Array(); low.resize(W * Land.DEEP)
 	dug = lines + links
 	for n in dug.size():         # the spoil of a line goes on the enemy's side only: a bank behind it would shelter whoever takes it
 		var l := dug[n]; var bottom := PackedFloat32Array()      # its floor is cut down wherever the ground is too steep to walk
@@ -310,7 +315,7 @@ func _dig() -> void:
 				for i in range(i0 - 5, i0 + 7):
 					var e := Vector2(i - 450.0, j - 500.0).distance_to(p); var k := j * W + i
 					if e < d[k]: d[k] = e; base[k] = y; low[k] = bottom[h]; bed[k] = int(wet); rise[k] = 0.3 if n >= LINES else 0.6 if j - 500.0 < p.y else 0.0
-	for k in W * Field.H:
+	for k in W * Land.DEEP:
 		if d[k] > 5.0: continue
 		if bed[k]:                 # a chest-high bank across the bed, men behind it
 			if d[k] < 1.75: land.height[k] = minf(land.height[k], lerpf(low[k], base[k], smoothstep(1.0, 1.75, d[k])))

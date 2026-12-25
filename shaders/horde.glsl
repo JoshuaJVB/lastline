@@ -28,20 +28,22 @@ layout(set=0,binding=8,std430) buffer In {
 layout(set=0,binding=9,std430) buffer Out { uint ready, alive, killed, leaked, shock, corpses, pad0, pad1; uint waiting[4], led[4]; uint why[8]; uint blows[1536]; uint best[256]; uint aim[1536]; vec4 tpos[1536]; };   // why: deaths by machine gun, rifle, shell; +4 for led bugs | aim: nearest bug each man can see
 layout(push_constant,std430) uniform PC { float dt, time; uint mode, n, frame; float prefill, line, pad; } pc;
 
-const int GW=450, GH=360, CW=113, CH=90, HW=900, HH=720;
+const int GW=450, GH=720, CW=113, CH=180, HW=900, HH=1440;
 const int LINES=5, MEN=1536;
 const vec2 ORG=vec2(-450.0,-500.0);
 const float NEXT=408.0;          // beyond this the front next door shoots too: without it the swarm creeps round along the edge of the map
-const float EDGE=438.0, SPAWN_Z=-400.0, END_Z=212.0;
+const float EDGE=438.0, SPAWN_Z=-470.0, END_Z=930.0;
+const float FIGHT_Z=150.0;       // as far back as ways, sight and cover are worked out; whoever passes it has broken through and runs on
+const uint SLICES=4u;           // the look at what can be seen from where is spread over this many steps
 const float SHOCK=4.0, SCATTER=0.65;
 const float SEEN=2.2;            // cost of a metre in one gun's sight, on top of 1
 const float WATCHED=4.5;         // cost of a metre the riflemen can see: a dash of 30 m for a better place, not a stream across the open
 const float HOT=7.0;             // cost of a metre where a gun is firing right now
-const float GUN_RANGE=110.0;
-const float SIGHT=128.0;         // m a man can see a bug standing about: a good way past the machine guns' 110
-const float RUSH_FROM=200.0;
-const float BACK=190.0, BACK_TO=185.0;   // what waiting out of range is worth (a metre walked unseen costs 1, in sight 2 to 10), and how far back that goes
-const float HOLD_FROM=100.0, HOLD_TO=20.0;  // m from the trench: led bugs wait in cover all through this depth, each at its own
+const float GUN_RANGE=210.0, RIFLE=112.0;   // Defence.REACH; Garrison.RIFLE_RANGE and a little
+const float SIGHT=225.0;         // m a man can see a bug standing about: a good way past the machine guns' 210
+const float RUSH_FROM=255.0;
+const float BACK=190.0, BACK_TO=245.0;   // what waiting out of range is worth (a metre walked unseen costs 1, in sight 2 to 10), and how far back that goes
+const float HOLD_FROM=195.0, HOLD_TO=20.0;  // m from the trench: led bugs wait in cover all through this depth, each at its own
 const float LEAF=14.0;          // m of wood a man can see and shoot through; flags = wood
 const float BLOW=0.9;            // s to wind up a blow
 
@@ -110,15 +112,16 @@ void main(){
 	}
 	if(pc.mode==2u||pc.mode==8u){
 		if(i>=uint(GW*GH)) return; ivec2 c=ivec2(int(i)%GW,int(i)/GW); vec2 w=ORG+(vec2(c)+0.5)*2.0;
-		if(w.y<SPAWN_Z-15.0||w.y>END_Z){ phi[i]=1e5; if(pc.mode==8u){ vis[i]=0u; vis[i+uint(GW*GH)]=0u; vis[i+uint(2*GW*GH)]=0u; } return; }
+		if(pc.mode==8u&&uint(c.y)%SLICES!=uint(pc.line)) return;
+		if(w.y<SPAWN_Z-15.0||w.y>FIGHT_Z){ phi[i]=1e5; if(pc.mode==8u){ vis[i]=0u; vis[i+uint(GW*GH)]=0u; vis[i+uint(2*GW*GH)]=0u; } return; }
 		if(pc.mode==8u){ // which guns can hit a bug here (only recomputed when a gun is lost)
 			uint m=0u; uvec2 who=uvec2(0u);
 			for(int g=0;g<int(cfg2.x);g++){
 				vec3 e=gun[g*2].xyz; if(gun[g*2].w<0.5) continue; vec2 d=w-e.xz; float l=length(d);
 				if(l>GUN_RANGE||abs(atan(d.x,-d.y)-gun[g*2+1].w)>gun[g*2+1].z) continue;
 				for(int c5=0;c5<5;c5++){   // a bug may stand anywhere in the cell: middle and corners all have to be covered
-					vec2 v=w+(c5==0?vec2(0):vec2((c5&1)==0?0.9:-0.9,c5<3?0.9:-0.9)); vec3 me=vec3(v.x,height(v)+1.4,v.y); bool ok=true; float leaf=0.0; int N=int(l/1.0);
-					for(int k=5;k<N;k++){ vec3 q=mix(e,me,float(k)/float(N)); leaf+=float(flags[ci(cell(q.xz))]); if(leaf>LEAF||height(q.xz)>q.y){ ok=false; break; } }
+					vec2 v=w+(c5==0?vec2(0):vec2((c5&1)==0?0.9:-0.9,c5<3?0.9:-0.9)); vec3 me=vec3(v.x,height(v)+1.4,v.y); bool ok=true; float leaf=0.0; int N=int(l/(l>100.0?2.0:1.0));      // far off, longer steps will do
+					for(int k=5;k<N;k++){ vec3 q=mix(e,me,float(k)/float(N)); leaf+=(l>100.0?2.0:1.0)*float(flags[ci(cell(q.xz))]); if(leaf>LEAF||height(q.xz)>q.y){ ok=false; break; } }
 					if(ok){ m++; who[g>>5]|=1u<<(g&31); break; }
 				}
 			}
@@ -128,9 +131,9 @@ void main(){
 			if(w.y<line_z(w.x)-HOLD_TO+4.0&&w.y>line_z(w.x)-SIGHT) for(int j=int(pc.frame%3u);j<int(cfg2.y)&&eyes<4;j+=3){
 				if(man[j].w<1.0) continue; vec3 e=man[j].xyz+vec3(0,1.35,0); float l=distance(w,e.xz); if(l>SIGHT) continue;
 				for(int c5=0;c5<5;c5++){
-					vec2 v=w+(c5==0?vec2(0):vec2((c5&1)==0?0.9:-0.9,c5<3?0.9:-0.9)); vec3 me=vec3(v.x,height(v)+1.2,v.y); bool ok=true; float leaf=0.0; int N=int(l/1.5);
-					for(int k=3;k<N;k++){ vec3 q=mix(e,me,float(k)/float(N)); leaf+=1.5*float(flags[ci(cell(q.xz))]); if(leaf>LEAF||height(q.xz)>q.y){ ok=false; break; } }
-					if(ok){ eyes+=l<62.0?2:1; break; }
+					vec2 v=w+(c5==0?vec2(0):vec2((c5&1)==0?0.9:-0.9,c5<3?0.9:-0.9)); vec3 me=vec3(v.x,height(v)+1.2,v.y); bool ok=true; float leaf=0.0; int N=int(l/(l>100.0?3.0:1.5));
+					for(int k=3;k<N;k++){ vec3 q=mix(e,me,float(k)/float(N)); leaf+=(l>100.0?3.0:1.5)*float(flags[ci(cell(q.xz))]); if(leaf>LEAF||height(q.xz)>q.y){ ok=false; break; } }
+					if(ok){ eyes+=l<RIFLE?2:1; break; }
 				}
 			}
 			if(eyes>=4) m|=0x40000000u;
@@ -150,13 +153,13 @@ void main(){
 	Agent g=a[i]; rs=pcg(i*1973u+pc.frame*26699u+7u);
 	if(pc.mode==4u){
 		g.m=vec4(rnd(),0.0,0.0,rnd()*6.28); g.v=vec4(0); g.h=vec4(-1,0,0,1); g.p=vec4(0,-100,0,0);
-		if(rnd()<pc.prefill) spawn(g,mix(SPAWN_Z,SPAWN_Z+130.0,rnd())); a[i]=g; hide(i); return;
+		if(rnd()<pc.prefill) spawn(g,mix(SPAWN_Z,SPAWN_Z+70.0,rnd())); a[i]=g; hide(i); return;
 	}
 	if(pc.mode==5u){ if(g.p.w!=1.0) return; float t; for(int r=0;r<int(cfg2.z);r++) if(struck(r,g,0.0,t)) atomicMin(best[r],uint(t*100.0)); return; }
 	if(pc.mode==9u){ // who can be shot at, by whom
-		if(g.p.w!=1.0||g.p.z<line(g.p.x,0)-118.0) return;
+		if(g.p.w!=1.0||g.p.z<line(g.p.x,0)-GUN_RANGE-8.0) return;
 		for(int j=0;j<int(cfg2.y);j++){
-			if(man[j].w<1.0) continue; vec3 e=man[j].xyz+vec3(0,1.35,-0.6), t=g.p.xyz+vec3(0,0.9,0); float l=distance(e.xz,t.xz), turn=0.0, own=abs(t.x-man[j].x)*(man[j].w>1.5?0.5:2.5); bool crew=man[j].w>1.5; if(l>(crew?GUN_RANGE:62.0)) continue;
+			if(man[j].w<1.0) continue; vec3 e=man[j].xyz+vec3(0,1.35,-0.6), t=g.p.xyz+vec3(0,0.9,0); float l=distance(e.xz,t.xz), turn=0.0, own=abs(t.x-man[j].x)*(man[j].w>1.5?0.5:2.5); bool crew=man[j].w>1.5; if(l>(crew?GUN_RANGE:RIFLE)) continue;
 			if(crew){ int k=int(man[j].w)-2; e=gun[k*2].xyz; vec2 d=normalize(t.xz-e.xz); if(abs(atan(d.x,-d.y)-gun[k*2+1].w)>gun[k*2+1].z||l<4.0) continue; turn=70.0*(1.0-dot(d,gun[k*2+1].xy)); }   // a gun prefers what is near its barrel already
 			uint h=pcg(i*131u+uint(j)*7919u+uint(pc.time*1.5)); uint sc=(min(uint((l+own)*(0.5+float(h&1023u)/1023.0)*(1.0+turn)*8.0),16382u)<<18u)|i; if(sc>=aim[j]) continue;
 			bool ok=true; float leaf=0.0; int N=int(l/1.2)+1; for(int k=1;k<N;k++){ vec3 q=mix(e,t,float(k)/float(N)); leaf+=1.2*float(flags[ci(cell(q.xz))]); if(leaf>LEAF||(distance(q.xz,e.xz)>5.0&&height(q.xz)>q.y)){ ok=false; break; } }
@@ -225,7 +228,8 @@ void main(){
 		g.m.w+=dt*length(g.v.xz)*1.9/sc; bool dead=false; vec3 kick=vec3(0);
 		for(int b=0;b<int(cfg2.w);b++){ vec3 d=g.p.xyz-blast[b].xyz; float l=length(d.xz), r=blast[b].w; if(l<r){ dead=true; vec2 o=d.xz/max(l,0.3)*(5.0+rnd()*8.0); kick=vec3(o.x,(1.3-l/r)*(9.0+rnd()*9.0),o.y); } }
 		if(dead){ g.p.w=2.0; g.v=vec4(kick,0); atomicAdd(killed,1u); atomicAdd(why[2+(g.h.x>=0.0?4:0)],1u); }
-		else if(np.y>END_Z){ g.p.w=0.0; atomicAdd(leaked,1u); a[i]=g; hide(i); return; }
+		else if(np.y>END_Z){ g.p.w=0.0; a[i]=g; hide(i); return; }
+		else if(np.y>FIGHT_Z&&p.y<=FIGHT_Z) atomicAdd(leaked,1u);
 		put(i,g.p.xyz,roty(g.m.z)*mat3(sc,0,0,0,sc,0,0,0,sc),vec4(g.m.w,g.m.x,strike?g.v.y/BLOW:state,0.0));
 	} else {
 		g.v.w+=dt; float gy=height(g.p.xz);

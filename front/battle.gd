@@ -1,13 +1,13 @@
 class_name Battle extends Node3D
 ## The swarm against the Guard on the new ground. Nobody commands it. Numbers are ours.
 
-var inflow := 1200.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
+var inflow := 1900.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
 const LEADERS := 4
 const RANGE := 105.0
 const HP := 260.0
 const SPEED := 5.0
 const RETURN := 40.0            # s before a dead one is replaced
-const RUSH := 36.0              # s: 26 until the last have started, the rest to get there
+const RUSH := 44.0              # s: 34 until the last have started, the rest to get there
 const PATIENCE := 60.0
 var enough := 1600              # bugs in cover that make one go at once
 const TUBE_EVERY := 3.5         # s between shells from one pit
@@ -51,7 +51,7 @@ var rng := RandomNumberGenerator.new()
 
 func setup(l: Land, p: Defence, seed_: int) -> void:
 	land = l; plan = p; rng.seed = seed_
-	land.nav.region = Rect2i(0, 0, Field.GW, Field.GH); land.nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS; land.nav.update()
+	land.nav.region = Rect2i(0, 0, Field.GW, Land.ROWS); land.nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS; land.nav.update()
 	for k in land.flags.size(): land.flags[k] = land.wood[k]
 	horde = Horde.new(); add_child(horde); horde.setup(land); horde.on_shots = _landed; horde._frame = seed_ * 100003 % 1000000007
 	(horde.material_override as ShaderMaterial).set_shader_parameter("tint", 0.0)
@@ -81,11 +81,11 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 	for q in LEADERS:
 		var b := Shapes.synapse(0); add_child(b); (b.get_child(1) as OmniLight3D).light_energy = 0.0
 		((b.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = 0.08
-		var w := {"q": q, "home": -330.0 + 220.0 * q, "body": b, "wait": 0.0, "fall": 0.0}; _arrive(w); w.pos.y = -290.0; leaders.append(w)
+		var w := {"q": q, "home": -330.0 + 220.0 * q, "body": b, "wait": 0.0, "fall": 0.0}; _arrive(w); w.pos.y = -420.0; leaders.append(w)
 	_draw_men()
 
 func _multi(mesh: Mesh, count: int, shader: String) -> MultiMesh:
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = mesh; mm.instance_count = count; mm.custom_aabb = AABB(Vector3(-600, -60, -600), Vector3(1200, 330, 1000))
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = mesh; mm.instance_count = count; mm.custom_aabb = AABB(Vector3(-600, -60, -600), Vector3(1200, 330, 1700))
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; var m := Shapes.mat(shader); mi.material_override = m; _mats.append(m); add_child(mi); return mm
 
 func _draw_men() -> void:
@@ -140,7 +140,7 @@ func _mortars(dt: float) -> void:
 		t.cool -= dt; if t.cool > 0.0: continue
 		t.cool = TUBE_EVERY * rng.randf_range(0.8, 1.2); var best := 7.0; var cell := -1
 		for n in 26:                            # what the men report: crowds in the open, or in a trench they have lost
-			var x := clampf(t.pos.x + rng.randf_range(-230, 230), -436, 436); var k := Garrison.sec_of(x); var z := plan.z_at(mini(men.held[k], Garrison.LAST), x) - rng.randf_range(15, 105)
+			var x := clampf(t.pos.x + rng.randf_range(-230, 230), -436, 436); var k := Garrison.sec_of(x); var z := plan.z_at(mini(men.held[k], Garrison.LAST), x) - rng.randf_range(15, 150)
 			if not _safe(x, z): continue
 			var c := int((z + 500) / 8) * Horde.CW + int((x + 450) / 8); var v: float = horde.coarse[c] * (1.6 if c == t.cell else 1.0)
 			if v > best: best = v; cell = c
@@ -163,13 +163,13 @@ func _batteries(dt: float) -> void:
 		b.cool -= dt; if b.cool > 0.0: continue
 		b.cool = SALVO_EVERY * rng.randf_range(0.85, 1.15); var best := 40.0; var at := Vector2.INF; var seen := true
 		for n in 40:
-			var x := clampf(b.x + rng.randf_range(-260, 260), -432, 432); var z := hold_z(x) - rng.randf_range(35, 125); var v := 0.0; var c := int((z + 500) / 8) * Horde.CW + int((x + 450) / 8)
+			var x := clampf(b.x + rng.randf_range(-260, 260), -432, 432); var z := hold_z(x) - rng.randf_range(35, 210); var v := 0.0; var c := int((z + 500) / 8) * Horde.CW + int((x + 450) / 8)
 			for j in range(-1, 2): for i in range(-1, 2): v += horde.coarse[clampi(c + j * Horde.CW + i, 0, Horde.CW * Horde.CH - 1)]
 			if v > best: best = v; at = Vector2(x, z + 8.0)      # they will have come on a little by the time it lands
 		if at == Vector2.INF:
 			seen = false; best = 0.0
 			for n in 30:
-				var x := clampf(b.x + rng.randf_range(-200, 200), -425, 425); var z := hold_z(x) - rng.randf_range(105, 190); var g := land.ground(x, z)
+				var x := clampf(b.x + rng.randf_range(-200, 200), -425, 425); var z := maxf(hold_z(x) - rng.randf_range(130, 240), -470.0); var g := land.ground(x, z)
 				var low := (land.ground(x - 14, z) + land.ground(x + 14, z) + land.ground(x, z - 14) + land.ground(x, z + 14)) * 0.25 - g + (3.0 if land.in_wood(x, z) else 0.0)
 				if low > best: best = low; at = Vector2(x, z)
 			if at == Vector2.INF: continue
@@ -181,7 +181,7 @@ func _batteries(dt: float) -> void:
 # --- the Warriors: each walks up through ground the guns cannot see, waits in cover with its own bugs, sends them over together
 
 func _arrive(w: Dictionary) -> void:
-	w.merge({"alive": true, "hp": HP, "pos": Vector2(w.home + rng.randf_range(-40, 40), -396.0), "path": PackedVector2Array(), "plan": 0.5, "rush": 0.0, "since": 0.0, "forward": false, "line": -9}, true); w.body.rotation = Vector3.ZERO
+	w.merge({"alive": true, "hp": HP, "pos": Vector2(w.home + rng.randf_range(-40, 40), -466.0), "path": PackedVector2Array(), "plan": 0.5, "rush": 0.0, "since": 0.0, "forward": false, "line": -9}, true); w.body.rotation = Vector3.ZERO
 
 func _hurt(w: Dictionary, d: float) -> void:
 	w.hp -= d
@@ -194,8 +194,8 @@ func _walk(w: Dictionary, dt: float) -> void:
 	if h != w.line and w.rush <= 0.0: w.plan = minf(w.plan, 1.0); w.line = h
 	if w.plan <= 0.0 and not horde.vis.is_empty():
 		w.plan = 45.0; var goal := Vector2(w.home, hold_z(w.home) - 45.0); var best := -1e9
-		for x in range(int(w.home) - 70, int(w.home) + 71, 4):          # deep cover 30..94 m from the men
-			for d in range(30, 95, 4):
+		for x in range(int(w.home) - 70, int(w.home) + 71, 4):          # deep cover 40..190 m from the men
+			for d in range(40, 191, 6):
 				var z := hold_z(x) - d; var c := land.cell_of(Vector2(x, z)); var hid := 0
 				for b in range(-2, 3): for a in range(-2, 3): hid += int(horde.vis[(c.y + b) * Field.GW + c.x + a] == 0)
 				var v := hid * 3.0 - absf(x - w.pos.x) * 0.08 - d * 0.05 - (0.0 if horde.vis[c.y * Field.GW + c.x] == 0 else 60.0)

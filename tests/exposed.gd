@@ -1,11 +1,11 @@
 extends Node
-## Looks for what a player would call 'massing in front of the guns': 8 m squares packed with led bugs in view of three men or more, up to 110 m away. Logs the worst, with pictures.
+## Looks for what a player would call 'massing in front of the guns': 8 m squares packed with led bugs in view of three men or more, up to 225 m away. Logs the worst, with pictures.
 var data := PackedByteArray()
 func _where(f: Battle, l: Land, h: Horde, d: PackedFloat32Array, a: Array) -> String:
 	var t := {}; var men := 0; var guns := 0; var node := {}; var b0 := Vector3(d[a[0]], d[a[0] + 1] + 0.9, d[a[0] + 2])
 	for k: int in a:
 		var c := l.cell_of(Vector2(d[k], d[k + 2])); var v: int = h.vis[c.y * Field.GW + c.x]; var s := "hidden" if v == 0 else "seen"; t[s] = t.get(s, 0) + 1; node[int(d[k + 12])] = 1
-	for i in Garrison.MAX: if f.men.state[i] == Garrison.POST: var e := f.men.pos[i] + Vector3(0, 1.35, -0.6); men += int(Vector2(e.x - b0.x, e.z - b0.z).length() < 128.0 and l.sees(e, b0))
+	for i in Garrison.MAX: if f.men.state[i] == Garrison.POST: var e := f.men.pos[i] + Vector3(0, 1.35, -0.6); men += int(Vector2(e.x - b0.x, e.z - b0.z).length() < 225.0 and l.sees(e, b0))
 	for g in f.plan.guns.size(): var v := b0 - f.plan.guns[g].pos; guns += int(f.men.crewed[g] and Vector2(v.x, v.z).length() < Defence.REACH and absf(atan2(v.x, -v.z) - f.plan.guns[g].yaw) < Defence.ARC and l.sees(f.plan.guns[g].pos, b0))
 	return "[map %s, really in view of %d men %d guns, x %d, line z %d hold %d, leaders %s] " % [t, men, guns, b0.x, f.plan.z_at(0, b0.x), f.hold_z(b0.x), node.keys()]
 func _ready() -> void:
@@ -20,7 +20,7 @@ func _ready() -> void:
 			var k := i * 16
 			if d[k + 3] != 1.0 or d[k + 12] < 0.0: continue
 			var off := f.hold_z(d[k]) - d[k + 2]
-			if off < 12.0 or off > 115.0: continue
+			if off < 12.0 or off > 225.0: continue
 			var c := Vector2i(int((d[k] + 450) / 8), int((d[k + 2] + 500) / 8)); if not cells.has(c): cells[c] = []
 			cells[c].append(k)
 		var worst: Vector2i; var wn := 0; var info := ""
@@ -31,7 +31,7 @@ func _ready() -> void:
 				var k: int = a[t * a.size() / 6]; var b := Vector3(d[k], d[k + 1] + 0.9, d[k + 2]); var men := 0; sp += Vector2(d[k + 4], d[k + 6]).length() / 6.0; up += (d[k + 1] - l.ground(d[k], d[k + 2])) / 6.0
 				for i in Garrison.MAX:
 					if f.men.state[i] != Garrison.POST or men >= 3: continue
-					var e := f.men.pos[i] + Vector3(0, 1.35, -0.6); if Vector2(e.x - b.x, e.z - b.z).length() < 110.0 and l.sees(e, b): men += 1
+					var e := f.men.pos[i] + Vector3(0, 1.35, -0.6); if Vector2(e.x - b.x, e.z - b.z).length() < 225.0 and l.sees(e, b): men += 1
 				seen += int(men >= 3)
 			if seen < 3: continue
 			var w: Dictionary = f.leaders[int(d[a[0] + 12])]; var kind := ("rush " if w.rush > 0.0 else "no rush ") + ("still" if sp < 1.5 else "slow" if sp < 4.0 else "running"); tot[kind] = tot.get(kind, 0) + a.size()

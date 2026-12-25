@@ -15,6 +15,7 @@ var tactical := false
 var focus := Vector3.ZERO
 var dist := 62.0
 var far_out := 190.0
+var rear := 215.0            # how far back it may go
 var turn := 0.0
 var _looking := false
 var _yaw := 0.0
@@ -69,13 +70,13 @@ func _process(dt: float) -> void:
 		if Input.is_physical_key_pressed(KEY_Q): turn -= 1.6 * dt
 		if Input.is_physical_key_pressed(KEY_E): turn += 1.6 * dt
 		focus += (Basis(Vector3.UP, turn) * v).normalized() * dist * 0.9 * (2.0 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0) * dt
-		focus = focus.clamp(Vector3(-390, -20, -470), Vector3(390, 60, 215)); focus.y = lerpf(focus.y, ground.call(focus.x, focus.z), 1.0 - exp(-6.0 * dt))
+		focus = focus.clamp(Vector3(-390, -20, -470), Vector3(390, 60, rear)); focus.y = lerpf(focus.y, ground.call(focus.x, focus.z), 1.0 - exp(-6.0 * dt))
 		_place(1.0 - exp(-18.0 * dt)); return
 	v = basis * v
 	if Input.is_physical_key_pressed(KEY_E): v.y += 1
 	if Input.is_physical_key_pressed(KEY_Q): v.y -= 1
 	if v != Vector3.ZERO: position += v.normalized() * speed * (3.0 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0) * dt
-	position = position.clamp(Vector3(-430, -5, -490), Vector3(430, 320, 400))
+	position = position.clamp(Vector3(-430, -5, -490), Vector3(430, 320, rear + 185.0))
 	position.y = maxf(position.y, ground.call(position.x, position.z) + 1.2)
 
 func ground_at(m: Vector2) -> Vector3:
