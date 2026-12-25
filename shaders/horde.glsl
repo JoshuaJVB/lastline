@@ -34,10 +34,12 @@ const float NEXT=408.0;          // beyond this the front next door shoots too: 
 const float EDGE=438.0, SPAWN_Z=-300.0, END_Z=212.0;
 const float SHOCK=4.0, SCATTER=0.65;
 const float SEEN=2.2;            // cost of a metre in one gun's sight, on top of 1
+const float WATCHED=4.5;         // cost of a metre the riflemen can see: a dash of 30 m for a better place, not a stream across the open
 const float HOT=7.0;             // cost of a metre where a gun is firing right now
 const float GUN_RANGE=110.0;
-const float SIGHT=110.0;         // m a man can see a bug standing about
-const float RUSH_FROM=106.0;
+const float SIGHT=128.0;         // m a man can see a bug standing about: a good way past the machine guns' 110
+const float RUSH_FROM=200.0;
+const float BACK=190.0, BACK_TO=185.0;   // what waiting out of range is worth (a metre walked unseen costs 1, in sight 2 to 10), and how far back that goes
 const float HOLD_FROM=100.0, HOLD_TO=20.0;  // m from the trench: led bugs wait in cover all through this depth, each at its own
 const float LEAF=14.0;          // m of wood a man can see and shoot through; flags = wood
 const float BLOW=0.9;            // s to wind up a blow
@@ -56,7 +58,8 @@ float line(float x, int j){ float q=clamp((x+450.0)/8.0,0.0,111.99); int i=int(q
 float line_z(float x){ return line(x,3); }
 // What it is worth to a led bug to wait in this cell: cover near the trench with room left. 1e5 = no place to wait.
 float nook(int k, vec2 w){
-	float z=line_z(w.x)-w.y; if(vis[k]!=0u||z<HOLD_TO||z>HOLD_FROM) return 1e5;
+	float z=line_z(w.x)-w.y; if(vis[k]!=0u||z<HOLD_TO||z>BACK_TO) return 1e5;
+	if(z>HOLD_FROM) return BACK+8.0*max(float(fine[k])-6.0,0.0);   // far back there is always room: only worth leaving for cover with places free and a hidden way to it
 	return 1.0+(z-HOLD_TO)*0.3+25.0*max(float(fine[k])-5.0,0.0);
 }
 float dens(vec2 p){
@@ -78,7 +81,7 @@ void spawn(inout Agent g, float z){
 }
 // How dangerous a cell looks: every gun that can hit it, much more where one is firing now.
 float danger(int k, vec2 w){
-	uint m=vis[k]; float d=0.0; if(m==0u) return 0.0; if((m&0x80000000u)!=0u) d+=2.0*SEEN+0.4*(abs(w.x)-NEXT); if((m&0x40000000u)!=0u) d+=0.5*SEEN;
+	uint m=vis[k]; float d=0.0; if(m==0u) return 0.0; if((m&0x80000000u)!=0u) d+=2.0*SEEN+0.4*(abs(w.x)-NEXT); if((m&0x40000000u)!=0u) d+=WATCHED;
 	for(int g=0;g<int(cfg2.x);g++) if((m&(1u<<g))!=0u&&gun[g*2].w>0.5){
 		vec2 e=normalize(w-gun[g*2].xz); float c=dot(e,gun[g*2+1].xy); d+=SEEN+HOT*smoothstep(0.970,0.995,c);
 	}
@@ -119,7 +122,7 @@ void main(){
 			// The riflemen's eyes as well: ground is only cover if hardly anyone in the trenches can see a bug there.
 			// Every third man looks; one who could also shoot counts double. One man looking down the length of a gully does not make it open ground.
 			int eyes=0;
-			if(w.y<line_z(w.x)-HOLD_TO+4.0&&w.y>line_z(w.x)-HOLD_FROM-4.0) for(int j=int(pc.frame%3u);j<int(cfg2.y)&&eyes<4;j+=3){
+			if(w.y<line_z(w.x)-HOLD_TO+4.0&&w.y>line_z(w.x)-SIGHT) for(int j=int(pc.frame%3u);j<int(cfg2.y)&&eyes<4;j+=3){
 				if(man[j].w<1.0) continue; vec3 e=man[j].xyz+vec3(0,1.35,0); float l=distance(w,e.xz); if(l>SIGHT) continue;
 				for(int c5=0;c5<5;c5++){
 					vec2 v=w+(c5==0?vec2(0):vec2((c5&1)==0?0.9:-0.9,c5<3?0.9:-0.9)); vec3 me=vec3(v.x,height(v)+1.2,v.y); bool ok=true; float leaf=0.0; int N=int(l/1.5);
@@ -132,7 +135,7 @@ void main(){
 			vis[i]=m; if(pc.time<0.5) phi[i]=1e5; return;
 		}
 		if(abs(w.y-line_z(w.x))<2.0){ phi[i]=0.0; return; }
-		float cost=1.0+min(float(fine[i]),30.0)*0.08+danger(int(i),w), b=1e5;
+		float cost=1.0+min(float(fine[i]),30.0)*0.2+danger(int(i),w), b=1e5;
 		for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
 			if(x==0&&y==0) continue; ivec2 q=c+ivec2(x,y); if(q.x<0||q.y<0||q.x>=GW||q.y>=GH) continue;
 			b=min(b,phi[ci(q)]+2.0*cost*((x!=0&&y!=0)?1.414:1.0));

@@ -1,15 +1,15 @@
 class_name Battle extends Node3D
 ## The swarm against the Guard on the new ground. Nobody commands it. Numbers are ours.
 
-var inflow := 380.0             # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
+var inflow := 300.0             # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
 const LEADERS := 4
 const RANGE := 105.0
 const HP := 260.0
 const SPEED := 5.0
 const RETURN := 40.0            # s before a dead one is replaced
-const RUSH := 22.0              # s: 14 until the last have started, the rest to get there
+const RUSH := 36.0              # s: 26 until the last have started, the rest to get there
 const PATIENCE := 60.0
-var enough := 1300              # bugs in cover that make one go at once
+var enough := 1600              # bugs in cover that make one go at once
 const TUBE_EVERY := 3.5         # s between shells from one pit
 const SHELL_R := 6.5
 
@@ -169,7 +169,7 @@ func _walk(w: Dictionary, dt: float) -> void:
 		else: w.pos += to.normalized() * SPEED * dt; w.body.rotation.y = lerp_angle(w.body.rotation.y, atan2(to.x, to.y), 1.0 - exp(-6.0 * dt))
 	else: w.forward = true; w.body.rotation.y = lerp_angle(w.body.rotation.y, 0.0, 1.0 - exp(-3.0 * dt))
 	w.since += dt; w.rush -= dt; var waiting := horde.waiting(w.q)
-	if w.rush <= 0.0 and w.forward and w.since > 3.0 and (waiting > enough or (w.since > PATIENCE and waiting > enough * 0.4)): w.rush = RUSH; w.since = -RUSH; rushes += 1
+	if w.rush <= 0.0 and w.forward and w.since > 3.0 and (waiting > enough or (w.since > PATIENCE and waiting > enough * 0.4)): w.rush = RUSH; w.since = -RUSH * 0.6; rushes += 1
 
 func _bits(m: int) -> int:
 	var t := 0
