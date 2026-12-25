@@ -3,7 +3,8 @@ class_name Horde extends MultiMeshInstance3D
 
 const CW := 113
 const CH := 90
-var n := 60000                       # places; below 65536, the shader packs them in 16 bits
+const MEN := 1536                    # as in the shader
+var n := 200000                      # places, the dead included; below 262144, the shader packs them in 18 bits
 var coarse := PackedInt32Array()     # per 8 m cell: bugs a machine gun could hit; then every bug
 var targets := PackedVector4Array()  # the bug each man would shoot at, w 0 = none in sight
 var out := PackedInt32Array()        # see Out in the shader
@@ -31,7 +32,7 @@ var _frame := 0
 var _busy := false
 
 func setup(field: Field) -> void:
-	coarse.resize(CW * CH * 2); out.resize(1688); targets.resize(768); cols.resize(113); nodes.resize(4)
+	coarse.resize(CW * CH * 2); out.resize(3352); targets.resize(MEN); cols.resize(226); nodes.resize(4)
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
 	mm.mesh = Shapes.xeno(); mm.instance_count = n; mm.custom_aabb = AABB(Vector3(-450, -20, -500), Vector3(900, 80, 740))
 	multimesh = mm; material_override = Shapes.mat("res://shaders/xeno.gdshader")
@@ -42,7 +43,7 @@ func _init_gpu(field: Field) -> void:
 	_shader = _rd.shader_create_from_spirv((load("res://shaders/horde.glsl") as RDShaderFile).get_spirv()); _pipe = _rd.compute_pipeline_create(_shader)
 	var c := Field.GW * Field.GH
 	_buf = [_mk(n * 64), RenderingServer.multimesh_get_buffer_rd_rid(multimesh.get_rid()), _mk(c * 4), _mk(c * 4), _mk(c * 4, field.flags.to_byte_array()),
-		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 4), _mk(19840), _mk(19040)]
+		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 12), _mk(39056), _mk(37984)]
 	var us: Array[RDUniform] = []
 	for i in _buf.size():
 		var u := RDUniform.new(); u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER; u.binding = i; u.add_id(_buf[i]); us.append(u)
@@ -54,10 +55,10 @@ func _mk(bytes: int, data := PackedByteArray()) -> RID:
 
 func step(dt: float) -> void:
 	time += dt; _frame += 1
-	var nr := mini(rays.size() / 2, 128); var nb := mini(blasts.size(), 32)
+	var nr := mini(rays.size() / 2, 256); var nb := mini(blasts.size(), 32)
 	var a := PackedVector4Array([Vector4(spawn_p, 0, 0, 0), Vector4(guns.size() / 2, men.size(), nr, nb)])
 	var pad := func(src: PackedVector4Array, size_: int) -> void: var b := src.slice(0, size_); b.resize(size_); a.append_array(b)
-	pad.call(PackedVector4Array(blasts), 32); pad.call(nodes, 4); a.append(going); pad.call(guns, 64); pad.call(men, 768); pad.call(rays, 256); pad.call(cols, 113)
+	pad.call(PackedVector4Array(blasts), 32); pad.call(nodes, 4); a.append(going); pad.call(guns, 128); pad.call(men, MEN); pad.call(rays, 512); pad.call(cols, 226)
 	var sent := shots.slice(0, nr); shots = shots.slice(nr); rays = rays.slice(nr * 2); blasts.clear()
 	RenderingServer.call_on_render_thread(_step_gpu.bind(dt, a.to_byte_array(), sent, guns_changed)); guns_changed = false
 
@@ -68,8 +69,8 @@ func _step_gpu(dt: float, data: PackedByteArray, sent: Array, look: bool) -> voi
 	p += [[0, c], [1, n]]
 	for i in 8: p.append([2, c])
 	if not sent.is_empty(): p += [[5, n], [6, n]]
-	p += [[7, n], [9, n], [10, 768]]; _dispatch(p, dt)
-	if look: _rd.buffer_get_data_async(_buf[7], _on_vis)
+	p += [[7, n], [9, n], [10, MEN]]; _dispatch(p, dt)
+	if look: _rd.buffer_get_data_async(_buf[7], _on_vis, 0, c * 4)
 	if not sent.is_empty(): _rd.buffer_get_data_async(_buf[9], _on_rays.bind(sent))
 	if not _busy:
 		_busy = true
@@ -77,14 +78,27 @@ func _step_gpu(dt: float, data: PackedByteArray, sent: Array, look: bool) -> voi
 
 func _on_vis(d: PackedByteArray) -> void: vis = d.to_int32_array()
 func _on_coarse(d: PackedByteArray) -> void: coarse = d.to_int32_array()
-func _on_out(d: PackedByteArray) -> void: out = d.to_int32_array(); targets = d.slice(6752, 19040).to_vector4_array(); _busy = false
+func _on_out(d: PackedByteArray) -> void: out = d.to_int32_array(); targets = d.slice(13408, 37984).to_vector4_array(); _busy = false
 func _on_rays(d: PackedByteArray, sent: Array) -> void:
 	var r: Array[float] = []
 	for i in sent.size():
-		var b := d.decode_u32((792 + i) * 4); r.append(-1.0 if b == 0xffffffff else b * 0.01)
+		var b := d.decode_u32((1560 + i) * 4); r.append(-1.0 if b == 0xffffffff else b * 0.01)
 	if on_shots.is_valid(): on_shots.call(sent, r)
 
+var prof := {}                       # tests only: ms per shader pass
+var prof_on := false
+func _timed(passes: Array, dt: float) -> void:
+	var last := 0
+	for i in _rd.get_captured_timestamps_count():
+		var nm := _rd.get_captured_timestamp_name(i); var at := _rd.get_captured_timestamp_gpu_time(i)
+		if nm.begins_with("h") and nm.substr(1).is_valid_int() and nm != "h99": var e: Array = prof.get_or_add(nm, [0.0, 0]); e[0] += (at - last) / 1e6; e[1] += 1
+		last = at
+	prof_on = false; _rd.capture_timestamp("h99")
+	for p in passes: _dispatch([p], dt); _rd.capture_timestamp("h%d" % p[0])
+	prof_on = true
+
 func _dispatch(passes: Array, dt: float) -> void:
+	if prof_on: _timed(passes, dt); return
 	var cl := _rd.compute_list_begin(); _rd.compute_list_bind_compute_pipeline(cl, _pipe); _rd.compute_list_bind_uniform_set(cl, _set, 0)
 	for p in passes:
 		var pc := PackedByteArray(); pc.resize(32); pc.encode_float(0, dt); pc.encode_float(4, time); pc.encode_u32(8, p[0]); pc.encode_u32(12, n); pc.encode_u32(16, _frame); pc.encode_float(20, prefill); pc.encode_float(28, 0.0)
@@ -102,4 +116,4 @@ func killed() -> int: return out[2]
 func leaked() -> int: return out[3]
 func waiting(q: int) -> int: return out[8 + q]
 func led(q: int) -> int: return out[12 + q]
-func blows() -> PackedInt32Array: return out.slice(24, 792)
+func blows() -> PackedInt32Array: return out.slice(24, 24 + MEN)

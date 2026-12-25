@@ -2,6 +2,7 @@ class_name Land extends Field
 ## Natural ground, made before anyone digs: rolling land, a low ridge across it, a river that enters at one edge and leaves at the other,
 ## a side stream that joins it, woods, shell craters. Nothing here knows about the defence. North (-Z) is the enemy. Shapes and sizes are ours.
 
+const NORTH := -100.0       # m everything the fighting is about was moved north, to leave room for lines and guns behind it
 const BED := 5.0             # m, half the width of the river bed
 var seed_ := 1
 var bed_kind := PackedFloat32Array()    # >0 river stones, <0 forest floor
@@ -29,7 +30,7 @@ func make(s: int) -> void:
 	for j in H:
 		var z := j - 500.0; var cx := river_x(z); var by := river_y(z); var sl := river_x(z + 1.0) - river_x(z - 1.0); var sq := 1.0 / sqrt(1.0 + sl * sl * 0.25)
 		for i in W:
-			var x := i - 450.0; var q := (z - rz - x * rt - 14.0 * sin(x * 0.017 + rp)) / 48.0
+			var x := i - 450.0; var q := (z - NORTH - rz - x * rt - 14.0 * sin(x * 0.017 + rp)) / 48.0
 			var n := no.get_noise_2d(x, z)
 			var land := 3.0 + (z - 220.0) * 0.011 + n * 13.0 + tall * exp(-q * q) * (0.85 + n * 0.5)
 			var d := absf(x - cx) * sq + n * 5.0 * smoothstep(8.0, 25.0, absf(x - cx) * sq)
@@ -39,12 +40,13 @@ func make(s: int) -> void:
 			bed_kind[j * W + i] = smoothstep(BED + 1.5, BED - 1.0, d)
 	_side_stream(r)
 	_gullies(r)
-	for c in 190: _crater(r, r.randf_range(-435, 435), r.randf_range(-270, -45), r.randf_range(2.5, 7.0))
+	for c in 190: _crater(r, r.randf_range(-435, 435), NORTH + r.randf_range(-270, -45), r.randf_range(2.5, 7.0))
+	for c in 70: _crater(r, r.randf_range(-435, 435), r.randf_range(-130, 190), r.randf_range(2.0, 4.5))     # long shots behind the front
 	_woods(r, no)
 
 ## Cuts back from the river into the higher land, rising until it runs out at the top.
 func _side_stream(r: RandomNumberGenerator) -> void:
-	var z := r.randf_range(-115, -80); var x := river_x(z); var dir := 1.0 if x < 0.0 else -1.0; var y := river_y(z); var ph := r.randf() * TAU
+	var z := NORTH + r.randf_range(-115, -80); var x := river_x(z); var dir := 1.0 if x < 0.0 else -1.0; var y := river_y(z); var ph := r.randf() * TAU
 	for k in 34:
 		stream.append(Vector3(x, y, z)); var a := 0.45 * sin(k * 0.33 + ph) + 0.35
 		x += dir * 5.0 * cos(a); z += 5.0 * sin(a) * 0.8; y += 0.13 if k < 20 else 0.28
@@ -65,7 +67,7 @@ func _side_stream(r: RandomNumberGenerator) -> void:
 func _gullies(r: RandomNumberGenerator) -> void:
 	var x := -400.0 + r.randf() * 50.0
 	while x < 410.0:
-		var z := r.randf_range(-45.0, 5.0)
+		var z := NORTH + r.randf_range(-45.0, 5.0)
 		if river_off(x, z - 60.0) > 45.0:
 			var main := _wash(r, x, z, 0.0, 300.0, r.randf_range(3.6, 4.8)); var side := 1.0 if r.randf() < 0.5 else -1.0
 			for b in 2 + r.randi() % 2:                 # branches come in from the side, along the slope
@@ -100,9 +102,9 @@ func _crater(_r: RandomNumberGenerator, cx: float, cz: float, r: float) -> void:
 
 func _woods(r: RandomNumberGenerator, no: FastNoiseLite) -> void:
 	var spots: Array[Vector3] = []
-	for k in 120:
-		if spots.size() >= 12: break
-		var p := Vector3(r.randf_range(-390, 390), r.randf_range(26, 46), r.randf_range(-190, 130))
+	for k in 160:
+		if spots.size() >= 15: break
+		var p := Vector3(r.randf_range(-390, 390), r.randf_range(26, 46), NORTH + r.randf_range(-190, 260))
 		if river_off(p.x, p.z) < p.y * 0.8: continue
 		var ok := true
 		for q in spots: ok = ok and Vector2(p.x - q.x, p.z - q.z).length() > p.y + q.y

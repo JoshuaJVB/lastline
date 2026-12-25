@@ -3,8 +3,11 @@ class_name Garrison extends RefCounted
 ## hold, fall back through the link trenches, call reserves, go forward again.
 ## Officers only know what men can see: bugs in or beside a trench. All numbers are ours: first guesses.
 
-const MAX := 768                # places in the shader
-const FULL := 560               # men the front is kept up to: 22 on 73 m of front trench, as in the side-by-side test
+const MAX := Horde.MEN
+const LINES := Defence.LINES
+const LAST := LINES - 1
+const FULL := 1000              # men the front is kept up to
+const START := [22, 14, 11, 8, 6]   # men a sector has on each line at the start: 22 on 73 m of front trench, as in the side-by-side test
 const SECS := 12
 const TOUGH := 10.0             # blows a man takes; 4 a second at most
 const WALK := 3.2               # m/s through a trench
@@ -15,13 +18,13 @@ const GUN_RATE := 30.0
 const GUN_TURN := 0.8
 const GUN_SPREAD := 0.008
 const PUNCH := 1.5
-const NEED := [22, 20, 12]      # men a sector wants on each line while that line is the one that holds
+const NEED := [22, 20, 18, 16, 12]      # men a sector wants on each line while that line is the one that holds
 const BREAK := 0.35             # share of them left when it falls back
 const SWAMP := 3                # bugs per man in and beside the trench: more than that for 1.5 s and they leave while they can
 const STAY := 6.0               # s the rear guard, one man in four, holds on after the order
 const QUIET := 16               # a trench with fewer bugs than this can be taken back
 const REST := 18.0              # s after losing a trench before anyone tries
-const FRESH := 20.0             # s between new squads of ten from the rear
+const FRESH := 11.0             # s between new squads of ten from the rear
 enum {NONE, POST, GO}
 enum {HOLD, BACK, FORWARD}
 
@@ -34,7 +37,7 @@ var plan: Defence
 var posts: Array[Post] = []
 var by: Array = []               # by[line][sector] = posts there, resting places left out
 var rests: Array[Post] = []
-var held := PackedInt32Array()   # line each sector holds, 3 = broken through
+var held := PackedInt32Array()   # line each sector holds, LINES = broken through
 var fell := PackedFloat32Array() # when it last gave one up
 var push := PackedFloat32Array() # when a counterattack started, -1 = none
 var swamped := PackedInt32Array()
@@ -75,28 +78,29 @@ func setup(b: Battle, l: Land, p: Defence) -> void:
 	for a: Variant in [pos, hp, state, why, post, took, owed, cool, wait, walked, yaw]: a.resize(MAX)
 	post.fill(-1); way.resize(MAX)
 	for g in plan.guns: gun_yaw.append(g.yaw); gun_want.append(g.yaw); gun_cool.append(0.0); crewed.append(0)
-	for i in 3:
+	for i in LINES:
 		by.append([]); bugs.append([]); _cells.append([]); var ln := plan.lines[i]
 		for k in SECS: by[i].append([]); bugs[i].append(0); _cells[i].append(_near(i, k))
 		var spots := []                # guns first, then a man every 3 m or so between them
-		for g in plan.guns.size(): if int(plan.guns[g].rear) == i: var q := Vector2(plan.guns[g].pos.x, plan.guns[g].pos.z); spots.append([q, g, nearest(i, q)])
+		for g in plan.guns.size(): if plan.guns[g].line == i: var q := Vector2(plan.guns[g].pos.x, plan.guns[g].pos.z); spots.append([q, g, nearest(i, q)])
 		for h in range(2, ln.size() - 2, 3):
 			var free := true
 			for s in spots: free = free and (s[1] < 0 or ln[h].distance_to(s[0]) > 2.4)
 			if free: spots.append([ln[h], -1, h])
 		for s: Array in spots:
 			var o := Post.new(); o.line = i; o.gun = s[1]; o.idx = s[2]; var q: Vector2 = ln[o.idx]; o.sec = sec_of(q.x); o.at = plan.at(q, 0.75 if plan._deep(q) else 0.0); posts.append(o); by[i][o.sec].append(posts.size() - 1)
-	for r in plan.reserve: var o := Post.new(); o.line = 2; o.rest = true; o.idx = nearest(2, Vector2(r.x, r.z)); o.sec = sec_of(r.x); o.at = r; posts.append(o); rests.append(o)
+	for n in plan.reserve.size(): var r := plan.reserve[n]; var o := Post.new(); o.line = plan.reserve_line[n]; o.rest = true; o.idx = nearest(o.line, Vector2(r.x, r.z)); o.sec = sec_of(r.x); o.at = r; posts.append(o); rests.append(o)
 	for n in plan.links.size(): var i := plan.link_from[n]; _join.append([i, nearest(i, plan.links[n][0]), nearest(i + 1, plan.links[n][-1])])
-	for i in 3:                      # who stands where when it starts
+	for i in LINES:                  # who stands where when it starts
 		for k in SECS:
-			var want: int = [22, 10, 4][i]; var all: Array = by[i][k]; var step := maxf(float(all.size()) / want, 1.0); var j := 0.0
+			var want: int = START[i]; var all: Array = by[i][k]; var step := maxf(float(all.size()) / want, 1.0); var j := 0.0
 			while j < all.size(): _born(all[int(j)]); j += step
 	for o in posts.size(): if posts[o].rest: _born(o)
 
 func nearest(i: int, q: Vector2) -> int:
 	var b := 0; var bd := 1e9; var ln := plan.lines[i]
-	for h in ln.size(): var d := ln[h].distance_squared_to(q); if d < bd: bd = d; b = h
+	var c := int((q.x + Defence.HALF) / (Defence.HALF * 2.0) * ln.size())      # a line runs steadily from left to right: only look near where it should be
+	for h in range(clampi(c - 90, 0, ln.size() - 1), clampi(c + 90, 1, ln.size())): var d := ln[h].distance_squared_to(q); if d < bd: bd = d; b = h
 	return b
 
 func _near(i: int, k: int) -> PackedInt32Array:
@@ -137,8 +141,8 @@ func route(la: int, a: int, lb: int, b: int) -> PackedVector2Array:
 	out.append_array(k); out.append_array(route(la + 1 if fwd else la - 1, jb, lb, b)); return out
 
 func send(i: int, o: int, reason: int, delay := 0.0) -> void:
-	var here := Vector2(pos[i].x, pos[i].z); var la := 2; var a := 0; var bd := 1e9
-	for l in 3: var h := nearest(l, here); var d := plan.lines[l][h].distance_to(here); if d < bd: bd = d; la = l; a = h
+	var here := Vector2(pos[i].x, pos[i].z); var la := LAST; var a := 0; var bd := 1e9
+	for l in LINES: var h := nearest(l, here); var d := plan.lines[l][h].distance_to(here); if d < bd: bd = d; la = l; a = h
 	free_(i); post[i] = o; posts[o].man = i; way[i] = route(la, a, posts[o].line, posts[o].idx); way[i].append(Vector2(posts[o].at.x, posts[o].at.z)); walked[i] = 0.0; state[i] = GO; why[i] = reason; wait[i] = delay
 
 func open_post(l: int, k: int, x: float, guns_first := true) -> int:
@@ -163,20 +167,20 @@ func resting(x: float, most: int) -> Array:
 
 func command() -> void:
 	var all := battle.horde.coarse; var n := Horde.CW * Horde.CH
-	for l in 3: for k in SECS:
+	for l in LINES: for k in SECS:
 		var t := 0
 		for c in _cells[l][k]: t += all[n + c]
 		bugs[l][k] = t
 	for k in SECS:
 		var h := held[k]
-		if h < 3 and push[k] < 0.0:
+		if h < LINES and push[k] < 0.0:
 			var men := men_of(h, k); var need: int = NEED[h]; swamped[k] = swamped[k] + 1 if bugs[h][k] > men.size() * SWAMP else 0
 			var cut := k > 0 and k < SECS - 1 and held[k - 1] > h and held[k + 1] > h      # both neighbours gone
-			if h < 2 and clock > 5.0 and (men.size() < need * BREAK or (cut and men.size() < need * 0.7) or swamped[k] >= 3): _fall_back(k, men)
-			elif h == 2 and men.is_empty() and resting(mid(k), 1).is_empty(): held[k] = 3; fell[k] = clock; _note("broken", k, 2)
+			if h < LAST and clock > 5.0 and (men.size() < need * BREAK or (cut and men.size() < need * 0.7) or swamped[k] >= 3): _fall_back(k, men)
+			elif h == LAST and men.is_empty() and resting(mid(k), 1).is_empty(): held[k] = LINES; fell[k] = clock; _note("broken", k, LAST)
 			elif men.size() < need * 0.8 and clock - asked[k] > 8.0: _help(k, h, need - men.size())
 		if held[k] > 0: _forward(k)
-		if held[k] < 3: _recrew(k)
+		if held[k] < LINES: _recrew(k)
 	fresh -= 0.5
 	if fresh <= 0.0: fresh = FRESH; _squad()
 	_blocks()
@@ -193,7 +197,7 @@ func _fall_back(k: int, men: PackedInt32Array) -> void:
 
 func _help(k: int, l: int, want: int) -> void:
 	var squad := resting(mid(k), clampi(want, 4, 10))
-	if squad.size() < 4 and l < 2:          # nobody resting: thin out the line behind
+	if squad.size() < 4 and l < LAST:          # nobody resting: thin out the line behind
 		for i in men_of(l + 1, k): if squad.size() < 6 and state[i] == POST and posts[post[i]].gun < 0 and men_of(l + 1, k).size() - squad.size() > 4: squad.append(i)
 	if squad.size() < 2: return
 	asked[k] = clock
@@ -202,9 +206,9 @@ func _help(k: int, l: int, want: int) -> void:
 func _forward(k: int) -> void:
 	var l := held[k] - 1
 	if push[k] < 0.0:
-		if clock - fell[k] < REST or bugs[l][k] >= QUIET or (held[k] < 3 and bugs[held[k]][k] >= QUIET): return
+		if clock - fell[k] < REST or bugs[l][k] >= QUIET or (held[k] < LINES and bugs[held[k]][k] >= QUIET): return
 		var squad := resting(mid(k), 16)
-		if held[k] < 3: for i in men_of(held[k], k): if squad.size() < 18 and state[i] == POST and posts[post[i]].gun < 0 and men_of(held[k], k).size() > 12: squad.append(i)
+		if held[k] < LINES: for i in men_of(held[k], k): if squad.size() < 18 and state[i] == POST and posts[post[i]].gun < 0 and men_of(held[k], k).size() > 12: squad.append(i)
 		if squad.size() < 12: return
 		push[k] = clock; _note("forward", k, l)
 		for i: int in squad: var o := open_post(l, k, mid(k) + rng.randf_range(-36, 36)); if o >= 0: send(i, o, FORWARD, rng.randf() * 1.5)
@@ -214,10 +218,10 @@ func _forward(k: int) -> void:
 	if there >= 8 and bugs[l][k] < QUIET * 2: held[k] = l; push[k] = -1.0; asked[k] = clock; _note("taken", k, l)
 	elif men.size() < 6 or clock - push[k] > 75.0:
 		push[k] = -1.0; fell[k] = clock; _note("failed", k, l)
-		if held[k] < 3: for i in men: var o := open_post(held[k], k, pos[i].x); if o >= 0: send(i, o, BACK)
+		if held[k] < LINES: for i in men: var o := open_post(held[k], k, pos[i].x); if o >= 0: send(i, o, BACK)
 
 func _recrew(k: int) -> void:
-	for l in range(held[k], 2):
+	for l in range(held[k], LINES):
 		for o: int in by[l][k]:
 			if posts[o].gun < 0 or posts[o].man >= 0: continue
 			var best := -1
@@ -271,7 +275,9 @@ func step(dt: float) -> void:
 	hz.guns.clear()
 	for g in crewed.size(): var e := plan.guns[g].pos; hz.guns.append(Vector4(e.x, e.y, e.z, crewed[g])); hz.guns.append(Vector4(sin(gun_yaw[g]), -cos(gun_yaw[g]), Defence.ARC, plan.guns[g].yaw))
 	for c in 113:
-		var x := c * 8.0 - 450.0; var h := held[sec_of(x)]; var z := Vector3(plan.z_at(0, x), plan.z_at(1, x), plan.z_at(2, x)); hz.cols[c] = Vector4(z.x, z.y, z.z, z[h] if h < 3 else z.z + 60.0)
+		var x := c * 8.0 - 450.0; var h := held[sec_of(x)]; var z := []
+		for l in LINES: z.append(plan.z_at(l, x))
+		hz.cols[c * 2] = Vector4(z[0], z[1], z[2], z[3]); hz.cols[c * 2 + 1] = Vector4(z[4], z[h] if h < LINES else z[LAST] + 60.0, 0, 0)
 
 func _go(i: int, dt: float) -> void:
 	if wait[i] > 0.0: wait[i] -= dt; return

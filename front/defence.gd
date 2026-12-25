@@ -2,37 +2,43 @@ class_name Defence extends RefCounted
 ## The Guard looks at the land and works out its own defence. It is told nothing about rivers or woods, only what can be seen from where.
 ## All numbers are ours: first guesses, sized after the closer spaced real trench systems (lines 50-100 m apart).
 
+const LINES := 5             # front, three behind it, last
 const HALF := 440.0          # m either side of the middle: the lines run off both edges of the land, there is a neighbour there
 const COL := 10.0            # one decision every 10 m along the front
 const EYE := 1.0             # a man on the firing step, above the ground before digging
 const BUG := 1.0
 const REACH := 110.0         # heavy stubber
 const ARC := 0.6             # rad either side
-const FRONT_GUNS := 13
-const REAR_GUNS := 9
+const GUNS := [16, 14, 13, 10, 7]            # heavy stubbers per line; 64 is what the shader has places for
+const DEEPEST := 170.0       # m, as far back as the last line may go: the artillery stands behind it
+const TUBES := 12
+const BATTERIES := 4         # of four guns each
+const TOP := -230.0          # where the grid of ground to be covered begins
 const TG := 6.0              # grid of ground to be covered
 
 class Gun:
 	var pos: Vector3
 	var yaw: float           # 0 = straight at the enemy
-	var rear: bool
+	var line: int
 	var sees := PackedInt32Array()
 class Spot:                  # a place a gun could stand
 	var pos: Vector3
-	var rear: bool
+	var line: int
 	var cells := PackedInt32Array()
 	var yaws := PackedFloat32Array()
 
 var land: Land
-var lines: Array[PackedVector2Array] = []    # front, second, last: dug path, a point a metre
+var lines: Array[PackedVector2Array] = []    # front to last: dug path, a point a metre
 var links: Array[PackedVector2Array] = []
 var link_from: Array[int] = []               # line it starts at
 var dug: Array[PackedVector2Array] = []
 var guns: Array[Gun] = []
 var mortars: Array[Vector3] = []
+var artillery: Array[Vector3] = []           # field guns, battery after battery
 var marks: Array[Vector3] = []               # ground the mortars are laid on: no gun sees it
 var men: Array[Vector3] = []
 var reserve: Array[Vector3] = []
+var reserve_line := PackedInt32Array()
 var wire: Array[PackedVector2Array] = []
 var dams: Array[Vector2] = []                # where a line crosses a bed: a bank instead of a trench
 var stumps: Array[Vector3] = []
@@ -43,18 +49,19 @@ var cover := PackedInt32Array()              # guns that can hit it
 var _raw: Array[PackedVector2Array] = []
 
 func at(p: Vector2, up := 0.0) -> Vector3: return Vector3(clampf(p.x, -447, 447), land.ground(p.x, p.y) + up, p.y)
-func cell_pos(k: int) -> Vector2: return Vector2(-HALF + (k % tw + 0.5) * TG, -130.0 + (k / tw + 0.5) * TG)
+func cell_pos(k: int) -> Vector2: return Vector2(-HALF + (k % tw + 0.5) * TG, TOP + (k / tw + 0.5) * TG)
 
 func plan(l: Land) -> void:
 	land = l
-	_line(0, func(x: float) -> Vector2: return Vector2(-66, 48), _front_cost, 9.0)
-	var grown := land.wood.duplicate(); _fell(func(d: float, _p: Vector2) -> bool: return d > -38.0 and d < 95.0, grown)
-	_line(1, func(x: float) -> Vector2: var z := z_at(0, x); return Vector2(z + 42, z + 88), _second_cost, 7.0)
-	land.wood = grown.duplicate(); _fell(func(d: float, p: Vector2) -> bool: return d > -38.0 and near_line(p, 1) < 8.0, grown)
-	_line(2, func(x: float) -> Vector2: var z := z_at(1, x); return Vector2(z + 44, z + 84), _last_cost, 5.0)
-	_links(0); _links(1)
-	for i in 3: lines.append(_bays(_raw[i], [1.6, 1.2, 0.8][i], [9.0, 12.0, 16.0][i]))
-	_stumps(); _guns(); _mortars(); _wire(); _dig(); _measure(); _people()
+	_line(0, func(x: float) -> Vector2: return Vector2(-66, 48) + Vector2.ONE * Land.NORTH, _front_cost, 9.0)
+	var grown := land.wood.duplicate(); _fell(func(d: float, _p: Vector2) -> bool: return d > -38.0, grown)       # judged as if it were all felled
+	for i in range(1, LINES):
+		var far := DEEPEST - (LINES - 1 - i) * 42.0      # leaves room for the lines still to come
+		_line(i, func(x: float) -> Vector2: var z := z_at(i - 1, x); var to := minf(z + 76.0, far); return Vector2(minf(z + 42.0, to - 12.0), to), _second_cost.bind(i - 1) if i < LINES - 1 else _last_cost.bind(i - 1), 7.0 if i < LINES - 1 else 5.0)
+	land.wood = grown.duplicate(); _fell(_in_the_way, grown)
+	for i in LINES - 1: _links(i)
+	for i in LINES: lines.append(_bays(_raw[i], [1.6, 1.4, 1.2, 1.0, 0.8][i], [9.0, 10.0, 12.0, 14.0, 16.0][i]))
+	_stumps(); _guns(); _mortars(); _batteries(); _wire(); _dig(); _measure(); _people()
 
 ## Height of a line at x (its undug middle).
 func z_at(i: int, x: float) -> float:
@@ -107,15 +114,15 @@ func _seen_from_enemy(p: Vector2) -> float:
 	for a in range(-2, 3): for d: float in [45.0, 95.0]: n += int(land.sees(at(Vector2(p.x + a * 28.0, z - d), 1.6), at(p, 1.0)))
 	return n / 10.0
 
-## The second line must be able to shoot into the front trench once it is lost, and be seen by the enemy as little as that allows.
-func _second_cost(p: Vector2) -> float:
+## Each line behind must be able to shoot into the one before it once that is lost, and be seen by the enemy as little as that allows.
+func _second_cost(p: Vector2, i: int) -> float:
 	var e := at(p, EYE); var hit := 0
-	for a in range(-4, 5): var x := clampf(p.x + a * 9.0, -HALF, HALF); hit += int(land.sees(e, at(Vector2(x, z_at(0, x)), 0.2)))
+	for a in range(-4, 5): var x := clampf(p.x + a * 9.0, -HALF, HALF); hit += int(land.sees(e, at(Vector2(x, z_at(i, x)), 0.2)))
 	return 9.0 * (1.0 - hit / 9.0) + 4.0 * _seen_from_enemy(p) + 6.0 * _steep(p)
 
-func _last_cost(p: Vector2) -> float:
+func _last_cost(p: Vector2, i: int) -> float:
 	var e := at(p, EYE); var hit := 0
-	for a in range(-2, 3): var x := clampf(p.x + a * 14.0, -HALF, HALF); hit += int(land.sees(e, at(Vector2(x, z_at(1, x)), 0.2)))
+	for a in range(-2, 3): var x := clampf(p.x + a * 14.0, -HALF, HALF); hit += int(land.sees(e, at(Vector2(x, z_at(i, x)), 0.2)))
 	return 4.0 * (1.0 - hit / 5.0) + 8.0 * _seen_from_enemy(p) + 6.0 * _steep(p)
 
 ## Ways back: the least watched routes between two lines, spread along the front.
@@ -156,7 +163,13 @@ func _bays(raw: PackedVector2Array, wide: float, every: float) -> PackedVector2A
 
 func near_line(p: Vector2, i: int) -> float: return p.y - z_at(i, clampf(p.x, -HALF, HALF))
 
-## The Guard needs timber and a view: it fells the woods close in front of the front trench and everything between there and the second line.
+## Felled: everything from 38 m before the front trench to the second line, and a strip before each line behind that. Woods between the rear lines stay where they can.
+func _in_the_way(d: float, p: Vector2) -> bool:
+	if d > -38.0 and near_line(p, 1) < 8.0: return true
+	for i in range(2, LINES): var e := near_line(p, i); if e > -26.0 and e < 6.0: return true
+	return false
+
+## The Guard needs timber and a view.
 func _fell(which: Callable, grown: PackedByteArray) -> void:
 	for k in grown.size():
 		if grown[k] == 0: continue
@@ -174,52 +187,72 @@ func _stumps() -> void:
 
 ## Guns go one at a time where each adds the most. Ground the front trench sees badly counts for more, and for guns in the second line, so does the front trench.
 func _guns() -> void:
-	tw = int(HALF * 2.0 / TG); th = int(230.0 / TG); weight.resize(tw * th); cover.resize(tw * th)
+	tw = int(HALF * 2.0 / TG); th = int((DEEPEST - TOP) / TG) + 1; weight.resize(tw * th); cover.resize(tw * th)
 	var eyes: Array[Vector3] = []
 	for x in range(-430, 431, 20): eyes.append(at(Vector2(x, z_at(0, x)), EYE))
 	for k in tw * th:
 		var p := cell_pos(k); var d := near_line(p, 0)
-		if d < -105.0 or near_line(p, 1) > -4.0: continue
+		if d < -105.0 or near_line(p, LINES - 1) > -4.0: continue
+		if near_line(p, 1) > -4.0: weight[k] = 1.5; continue
 		var n := 0; var got := 0
 		for e in eyes: if absf(e.x - p.x) < 70.0: n += 1; got += int(land.sees(e, at(p, BUG)))
 		weight[k] = (1.0 + 3.0 * (1.0 - float(got) / maxf(n, 1))) * (1.0 + 0.6 * smoothstep(-70.0, -10.0, d))
 	var spots: Array[Spot] = []
-	for i in 2:
+	for i in LINES:
 		for x in range(-432, 433, 8):
-			var s := Spot.new(); var p := Vector2(x, z_at(i, x)); s.pos = at(p, EYE + 0.1); s.rear = i == 1
-			if land.bed_kind[int(p.y + 500) * Field.W + int(p.x + 450)] > 0.3: continue
-			for k in tw * th:
-				if weight[k] <= 0.0: continue
-				var q := cell_pos(k); var v := q - p; var l := v.length()
-				if l > REACH or l < 5.0 or (i == 0 and v.y > 2.0): continue
-				var a := atan2(v.x, -v.y)
-				if absf(a) < 1.6 and land.sees(s.pos, at(q, BUG)): s.cells.append(k); s.yaws.append(a)
-			spots.append(s)
-	for g in FRONT_GUNS + REAR_GUNS:
-		var rear := g >= FRONT_GUNS; var best := 0.0; var bs: Spot; var by := 0.0
+			var s := Spot.new(); var p := Vector2(x, z_at(i, x)); s.pos = at(p, EYE + 0.1); s.line = i
+			if land.bed_kind[int(p.y + 500) * Field.W + int(p.x + 450)] <= 0.3: spots.append(s)
+	var job := WorkerThreadPool.add_group_task(func(n: int) -> void: _look(spots[n]), spots.size()); WorkerThreadPool.wait_for_group_task_completion(job)
+	var which := PackedInt32Array()
+	for i in LINES: for g: int in GUNS[i]: which.append(i)
+	for i in which:
+		var best := 0.0; var bs: Spot; var by := 0.0
 		for s in spots:
-			if s.rear != rear: continue
+			if s.line != i: continue
 			var crowd := 1.0
-			for o in guns: if o.rear == rear: crowd *= smoothstep(12.0, 45.0, o.pos.distance_to(s.pos))
+			for o in guns: if o.line == i: crowd *= smoothstep(12.0, 45.0, o.pos.distance_to(s.pos))
 			if crowd <= 0.0: continue
 			for y: float in [-0.9, -0.6, -0.3, 0.0, 0.3, 0.6, 0.9]:
 				var v := 0.0
 				for c in s.cells.size():
 					if absf(s.yaws[c] - y) > ARC: continue
 					var k := s.cells[c]; var w: float = weight[k] * [1.0, 0.45, 0.15, 0.05][mini(cover[k], 3)]
-					if rear: w *= 5.0 if near_line(cell_pos(k), 0) > -7.0 else 0.4
+					if i > 0: var d := near_line(cell_pos(k), i - 1); w *= 5.0 if d > -7.0 and d < 40.0 else 0.4
 					v += w
 				if v * crowd > best: best = v * crowd; bs = s; by = y
-		if bs == null: break
-		var gun := Gun.new(); gun.pos = bs.pos; gun.yaw = by; gun.rear = rear
+		if bs == null: continue
+		var gun := Gun.new(); gun.pos = bs.pos; gun.yaw = by; gun.line = i
 		for c in bs.cells.size(): if absf(bs.yaws[c] - by) <= ARC: gun.sees.append(bs.cells[c]); cover[bs.cells[c]] += 1
 		guns.append(gun)
+
+## What a gun standing here could hit. Only reads, so many can be worked out at once.
+func _look(s: Spot) -> void:
+	var p := Vector2(s.pos.x, s.pos.z); var i0 := maxi(int((p.x - REACH + HALF) / TG), 0); var j0 := maxi(int((p.y - REACH - TOP) / TG), 0)
+	for j in range(j0, mini(int((p.y + 10.0 - TOP) / TG) + 1, th)): for i in range(i0, mini(int((p.x + REACH + HALF) / TG) + 1, tw)):
+		var k := j * tw + i
+		if weight[k] <= 0.0: continue
+		var q := cell_pos(k); var v := q - p; var l := v.length()
+		if l > REACH or l < 5.0 or v.y > 2.0: continue
+		var a := atan2(v.x, -v.y)
+		if absf(a) < 1.6 and land.sees(s.pos, at(q, BUG)): s.cells.append(k); s.yaws.append(a)
+
+## Field guns stand by fours behind the last line, side by side on flat ground.
+func _batteries() -> void:
+	for b in BATTERIES:
+		var mid := -HALF + (b + 0.5) * HALF * 2.0 / BATTERIES; var best := 1e9; var bx := mid; var bd := 22.0
+		for x in range(int(mid) - 70, int(mid) + 71, 10): for d: float in [16.0, 22.0, 28.0]:
+			var bad := absf(x - mid) * 0.01
+			for g in 4:
+				var p := Vector2(x + (g - 1.5) * 13.0, z_at(LINES - 1, clampf(x + (g - 1.5) * 13.0, -HALF, HALF)) + d); bad += _steep(p) * 6.0 + (9.0 if land.bed_kind[int(p.y + 500) * Field.W + int(p.x + 450)] > 0.05 or land.in_wood(p.x, p.y) else 0.0)
+				for m in mortars: if Vector2(m.x, m.z).distance_to(p) < 13.0: bad += 5.0
+			if bad < best: best = bad; bx = x; bd = d
+		for g in 4: var x := bx + (g - 1.5) * 13.0; artillery.append(at(Vector2(x, z_at(LINES - 1, clampf(x, -HALF, HALF)) + bd)))
 
 ## Mortars take the ground no gun reaches. They stand where the enemy cannot see them.
 func _mortars() -> void:
 	var left := PackedFloat32Array(); left.resize(weight.size())
 	for k in weight.size(): left[k] = weight[k] if cover[k] == 0 and near_line(cell_pos(k), 0) < -8.0 else 0.0
-	for m in 16:
+	for m in 22:
 		var best := 4.0; var bp := Vector2.ZERO
 		for k in left.size():
 			if left[k] <= 0.0: continue
@@ -232,10 +265,10 @@ func _mortars() -> void:
 	var pits := []
 	for x in range(-420, 421, 12):
 		for d: float in [-22.0, -14.0, 14.0, 24.0]:
-			var p := Vector2(x, z_at(2, x) + d); pits.append([_seen_from_enemy(p) * 4.0 + _steep(p) * 8.0 + absf(x) * 0.004 + (5.0 if land.bed_kind[int(p.y + 500) * Field.W + int(p.x + 450)] > 0.05 or land.in_wood(p.x, p.y) else 0.0), p])
+			var p := Vector2(x, z_at(3, x) + d); pits.append([_seen_from_enemy(p) * 4.0 + _steep(p) * 8.0 + absf(x) * 0.004 + (5.0 if land.bed_kind[int(p.y + 500) * Field.W + int(p.x + 450)] > 0.05 or land.in_wood(p.x, p.y) else 0.0), p])
 	pits.sort_custom(func(a, b): return a[0] < b[0])
 	for q in pits:
-		var ok := mortars.size() < 8
+		var ok := mortars.size() < TUBES
 		for m in mortars: ok = ok and Vector2(m.x, m.z).distance_to(q[1]) > 40.0
 		if ok: mortars.append(at(q[1]))
 
@@ -244,7 +277,7 @@ func _wire() -> void:
 	var cols := int(HALF * 2.0 / 4.0); var good := []; var p := PackedVector2Array()
 	for c in cols + 1:
 		var x := -HALF + c * 4.0; p.append(Vector2(x, z_at(0, x) - 27.0 + 2.0 * sin(x * 0.11)))
-		var i := clampi(int((x + HALF) / TG), 0, tw - 1); var j := clampi(int((p[c].y + 130.0) / TG), 0, th - 1); var s := 0
+		var i := clampi(int((x + HALF) / TG), 0, tw - 1); var j := clampi(int((p[c].y - TOP) / TG), 0, th - 1); var s := 0
 		for b in range(-1, 2): for a in range(-1, 2): s += cover[clampi(j + b, 0, th - 1) * tw + clampi(i + a, 0, tw - 1)]
 		good.append([s, c])
 	good.sort_custom(func(a, b): return a[0] > b[0]); var gaps: Array[int] = []
@@ -272,12 +305,12 @@ func _dig() -> void:
 		for k in range(l.size() - 2, -1, -1): bottom[k] = minf(bottom[k], bottom[k + 1] + 0.45 * l[k].distance_to(l[k + 1]))
 		for h in l.size():
 			var p := l[h]; var y := land.ground(p.x, p.y); var wet := not _deep(p)
-			if wet and n < 3: dams.append(p)
+			if wet and n < LINES: dams.append(p)
 			var i0 := int(p.x + 450.0); var j0 := int(p.y + 500.0)
 			for j in range(j0 - 5, j0 + 7):
 				for i in range(i0 - 5, i0 + 7):
 					var e := Vector2(i - 450.0, j - 500.0).distance_to(p); var k := j * W + i
-					if e < d[k]: d[k] = e; base[k] = y; low[k] = bottom[h]; bed[k] = int(wet); rise[k] = 0.3 if n >= 3 else 0.6 if j - 500.0 < p.y else 0.0
+					if e < d[k]: d[k] = e; base[k] = y; low[k] = bottom[h]; bed[k] = int(wet); rise[k] = 0.3 if n >= LINES else 0.6 if j - 500.0 < p.y else 0.0
 	for k in W * Field.H:
 		if d[k] > 5.0: continue
 		if bed[k]:                 # a chest-high bank across the bed, men behind it
@@ -285,21 +318,22 @@ func _dig() -> void:
 			if rise[k] > 0.5: var f := smoothstep(0.9, 1.7, d[k]) * smoothstep(4.6, 3.0, d[k]); land.height[k] = maxf(land.height[k], base[k] + 1.3 * f); land.mask[k] = maxf(land.mask[k], f)
 		elif d[k] < 1.7: land.height[k] = minf(land.height[k], lerpf(low[k], base[k], smoothstep(1.0, 1.75, d[k]))); land.mask[k] = -0.75
 		elif rise[k] > 0.0: land.height[k] = maxf(land.height[k], lerpf(land.height[k], base[k] + rise[k], smoothstep(4.6, 2.6, d[k]))); land.mask[k] = maxf(land.mask[k], smoothstep(4.8, 2.8, d[k]) * 0.9)
-	for m in mortars:
+	for m in mortars + artillery:
 		for j in range(-6, 7): for i in range(-6, 7):
 			var e := Vector2(i, j).length(); var k := (int(m.z + 500) + j) * W + int(m.x + 450) + i
 			if e < 6.0: land.height[k] += -1.2 * smoothstep(3.6, 2.6, e) + 0.6 * smoothstep(1.4, 0.0, absf(e - 4.4)); land.mask[k] = maxf(land.mask[k], 0.8 * smoothstep(5.8, 4.6, e))
 
 func _people() -> void:
-	for i in 3:
-		var l := lines[i]; var step: int = [3, 8, 16][i]
+	for i in LINES:
+		var l := lines[i]; var step: int = [3, 6, 8, 12, 16][i]
 		for k in range(2, l.size(), step):
 			var free := true
 			for g in guns: free = free and Vector2(g.pos.x, g.pos.z).distance_to(l[k]) > 2.6
 			if free: men.append(at(l[k], 0.75 if _deep(l[k]) else 0.0))
-	for k in range(-5, 6):        # squads held back in the last trench, near the ways forward
-		var x := clampf(k * 80.0, -HALF + 8, HALF - 8)
-		for a in 10: reserve.append(at(Vector2(x + a % 5 * 1.6 - 3.2, z_at(2, x) + 6.0 + a / 5 * 1.7)))
+	for i: int in [2, 4]:         # squads held back behind the third trench and the last
+		for k in range(-5, 6):
+			var x := clampf(k * 80.0, -HALF + 8, HALF - 8)
+			for a in 10: reserve.append(at(Vector2(x + a % 5 * 1.6 - 3.2, z_at(i, x) + 6.0 + a / 5 * 1.7))); reserve_line.append(i)
 
 ## Share of the ground that matters, covered by at least n guns; and of the front trench, by guns behind it.
 func share(n: int) -> float:
@@ -311,7 +345,7 @@ func front_held() -> float:
 	for x in range(-430, 431, 5):
 		n += 1; var q := _floor(x) + Vector3(0, 1.5, 0)      # the back of a bug standing in it
 		for g in guns:
-			if not g.rear: continue
+			if g.line != 1: continue
 			var v := q - g.pos
 			if Vector2(v.x, v.z).length() < REACH and absf(atan2(v.x, -v.z) - g.yaw) < ARC and land.sees(g.pos, q): hit += 1; break
 	return float(hit) / n

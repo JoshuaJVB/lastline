@@ -19,7 +19,7 @@ func _ready() -> void:
 	await key(KEY_2); await get_tree().create_timer(1.5).timeout; ok("2 puts you in the front trench (camera %.1f m from it, %.1f m above the floor)" % [absf(m.plan.near_line(Vector2(m.cam.position.x, m.cam.position.z), 0)), m.cam.position.y - m.land.ground(m.cam.position.x, m.cam.position.z)], absf(m.plan.near_line(Vector2(m.cam.position.x, m.cam.position.z), 0)) < 12.0)
 	await key(KEY_C); ok("C whole front", m.cam.tactical and m.cam.dist > 300.0)
 	await key(KEY_J); ok("J goes to the fighting", m.cam.dist < 100.0)
-	var was := m.fight.inflow; await key(KEY_EQUAL); ok("+ more bugs", m.fight.inflow == was + 60.0); await key(KEY_MINUS); ok("- fewer", m.fight.inflow == was)
+	var was := m.fight.inflow; await key(KEY_EQUAL); ok("+ more bugs", m.fight.inflow == was + 100.0); await key(KEY_MINUS); ok("- fewer", m.fight.inflow == was)
 	await key(KEY_T); ok("T twice the speed", m.fight.rate == 2.0); await key(KEY_T); await key(KEY_T); ok("T back to normal", m.fight.rate == 1.0)
 	await key(KEY_SPACE); var c := m.fight.clock; await get_tree().create_timer(0.3).timeout; ok("Space stops the battle", m.fight.clock == c); await key(KEY_SPACE); await get_tree().create_timer(0.3).timeout; ok("Space starts it again", m.fight.clock > c)
 	var t := []; for i in 200: await get_tree().process_frame; t.append(Performance.get_monitor(Performance.TIME_PROCESS))

@@ -30,13 +30,13 @@ func _ready() -> void:
 					var e: Vector2 = c + side * s * q * 0.25
 					if l.ground(e.x, e.y) > f + 0.6: break
 					wide += 0.25
-			count[int(n >= 3)] += 1; tight[int(n >= 3)] += int(wide < 1.5)
+			count[int(n >= Defence.LINES)] += 1; tight[int(n >= Defence.LINES)] += int(wide < 1.5)
 	print("LAND %d | narrower than 1.5 m: lines %.0f%%, links %.0f%%" % [Front.number, 100.0 * tight[0] / count[0], 100.0 * tight[1] / count[1]])
 	print("LAND %d | trenches: steps too high or broken %d of %d, too shallow %.1f%%" % [Front.number, climb, steps, 100.0 * open / steps])
 	# the same number of guns, spaced evenly and pointing straight ahead
 	var plain := PackedInt32Array(); plain.resize(p.weight.size())
-	for i in 2:
-		var c: int = [Defence.FRONT_GUNS, Defence.REAR_GUNS][i]
+	for i in Defence.LINES:
+		var c: int = Defence.GUNS[i]
 		for g in c:
 			var e := p.at(Vector2(-Defence.HALF + (g + 0.5) * Defence.HALF * 2.0 / c, 0)); e.z = p.z_at(i, e.x); e.y = (l.ground(e.x, e.z - 6.0) + l.ground(e.x, e.z + 6.0)) * 0.5 + Defence.EYE + 0.1
 			for k in plain.size():
@@ -46,7 +46,7 @@ func _ready() -> void:
 	var sw := 0.0; var sp := 0.0
 	for k in plain.size(): if p.near_line(p.cell_pos(k), 0) < -6.0: sw += p.weight[k]; sp += p.weight[k] if plain[k] > 0 else 0.0
 	print("LAND %d | evenly spaced guns would cover %.0f%%, the Guard's cover %.0f%%" % [Front.number, 100 * sp / sw, 100 * p.share(1)])
-	print("LAND %d | river: blocked or uphill at %d places | links %d, loose ends %d, left/right of river %s | guns front %d rear %d | ground covered by 1+ %.0f%% 2+ %.0f%% | front trench under fire from behind %.0f%% | mortar marks %d | men %d | %d ms" % [Front.number, up, p.links.size(), loose, left, p.guns.filter(func(g): return not g.rear).size(), p.guns.filter(func(g): return g.rear).size(), 100 * p.share(1), 100 * p.share(2), 100 * p.front_held(), p.marks.size(), p.men.size(), m.took])
+	print("LAND %d | river: blocked or uphill at %d places | links %d, loose ends %d, left/right of river %s | guns %s, %d field guns, %d mortars | ground covered by 1+ %.0f%% 2+ %.0f%% | front trench under fire from behind %.0f%% | mortar marks %d | men %d | %d ms" % [Front.number, up, p.links.size(), loose, left, range(Defence.LINES).map(func(i): return p.guns.filter(func(g): return g.line == i).size()), p.artillery.size(), p.mortars.size(), 100 * p.share(1), 100 * p.share(2), 100 * p.front_held(), p.marks.size(), p.men.size(), m.took])
 	if m.arg("shots", "") != "":
 		for v in 3: m.show_view(v); await _shot("%d_%d" % [Front.number, v])
 		m.show_view(0); m.cam.dist = 130.0; m.cam.focus = Vector3(-160, 0, m.plan.z_at(0, -160) - 50.0); await _shot("%d_near" % Front.number)

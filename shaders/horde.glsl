@@ -13,25 +13,26 @@ layout(set=0,binding=3,std430) buffer Phi { float phi[]; };      // travel cost 
 layout(set=0,binding=4,std430) buffer Flags { uint flags[]; };
 layout(set=0,binding=5,std430) buffer Coarse { uint coarse[]; };
 layout(set=0,binding=6,std430) buffer Height { float hgt[]; };
-layout(set=0,binding=7,std430) buffer Vis { uint vis[]; };       // per 2 m cell: which guns can hit a bug standing there
+layout(set=0,binding=7,std430) buffer Vis { uint vis[]; };       // per 2 m cell: how many guns can hit a bug standing there (+ bit 30 men see it, bit 31 edge); then which guns: 0-31, 32-63
 layout(set=0,binding=8,std430) buffer In {
 	vec4 cfg;            // spawn chance
 	vec4 cfg2;           // guns, men, rays, blasts
 	vec4 blast[32];      // xyz, radius
 	vec4 node[4];        // x,z,radius,alive
 	vec4 going;          // per creature: seconds into its rush, 0 = none
-	vec4 gun[64];        // xyz, crewed | aim x,z, half arc (rad), facing
-	vec4 man[768];       // xyz, 0 none, 0.5 running, 1 rifle, 2+g crew of gun g
-	Ray ray[128];
-	vec4 col[113];       // every 8 m of x: z of the three lines, z of the one still held
+	vec4 gun[128];       // xyz, crewed | aim x,z, half arc (rad), facing
+	vec4 man[1536];      // xyz, 0 none, 0.5 running, 1 rifle, 2+g crew of gun g
+	Ray ray[256];
+	vec4 col[226];       // every 8 m of x, two each: z of the five lines, z of the one still held
 };
-layout(set=0,binding=9,std430) buffer Out { uint ready, alive, killed, leaked, shock, corpses, pad0, pad1; uint waiting[4], led[4]; uint why[8]; uint blows[768]; uint best[128]; uint aim[768]; vec4 tpos[768]; };   // why: deaths by machine gun, rifle, shell; +4 for led bugs | aim: nearest bug each man can see
+layout(set=0,binding=9,std430) buffer Out { uint ready, alive, killed, leaked, shock, corpses, pad0, pad1; uint waiting[4], led[4]; uint why[8]; uint blows[1536]; uint best[256]; uint aim[1536]; vec4 tpos[1536]; };   // why: deaths by machine gun, rifle, shell; +4 for led bugs | aim: nearest bug each man can see
 layout(push_constant,std430) uniform PC { float dt, time; uint mode, n, frame; float prefill, line, pad; } pc;
 
 const int GW=450, GH=360, CW=113, CH=90, HW=900, HH=720;
+const int LINES=5, MEN=1536;
 const vec2 ORG=vec2(-450.0,-500.0);
 const float NEXT=408.0;          // beyond this the front next door shoots too: without it the swarm creeps round along the edge of the map
-const float EDGE=438.0, SPAWN_Z=-300.0, END_Z=212.0;
+const float EDGE=438.0, SPAWN_Z=-400.0, END_Z=212.0;
 const float SHOCK=4.0, SCATTER=0.65;
 const float SEEN=2.2;            // cost of a metre in one gun's sight, on top of 1
 const float WATCHED=4.5;         // cost of a metre the riflemen can see: a dash of 30 m for a better place, not a stream across the open
@@ -54,8 +55,9 @@ float height(vec2 p){
 ivec2 cell(vec2 p){ return clamp(ivec2((p-ORG)*0.5),ivec2(0),ivec2(GW-1,GH-1)); }
 int ci(ivec2 c){ c=clamp(c,ivec2(0),ivec2(GW-1,GH-1)); return c.y*GW+c.x; }
 int cci(vec2 p){ ivec2 c=clamp(ivec2((p-ORG)/8.0),ivec2(0),ivec2(CW-1,CH-1)); return c.y*CW+c.x; }
-float line(float x, int j){ float q=clamp((x+450.0)/8.0,0.0,111.99); int i=int(q); return mix(col[i][j],col[i+1][j],q-float(i)); }
-float line_z(float x){ return line(x,3); }
+float line(float x, int j){ float q=clamp((x+450.0)/8.0,0.0,111.99); int i=int(q); return mix(col[i*2+j/4][j%4],col[i*2+2+j/4][j%4],q-float(i)); }
+float line_z(float x){ return line(x,LINES); }
+bool in_trench(vec2 p){ for(int j=0;j<LINES;j++) if(abs(p.y-line(p.x,j))<2.0) return true; return false; }
 // What it is worth to a led bug to wait in this cell: cover near the trench with room left. 1e5 = no place to wait.
 float nook(int k, vec2 w){
 	float z=line_z(w.x)-w.y; if(vis[k]!=0u||z<HOLD_TO||z>BACK_TO) return 1e5;
@@ -82,9 +84,10 @@ void spawn(inout Agent g, float z){
 // How dangerous a cell looks: every gun that can hit it, much more where one is firing now.
 float danger(int k, vec2 w){
 	uint m=vis[k]; float d=0.0; if(m==0u) return 0.0; if((m&0x80000000u)!=0u) d+=2.0*SEEN+0.4*(abs(w.x)-NEXT); if((m&0x40000000u)!=0u) d+=WATCHED;
-	for(int g=0;g<int(cfg2.x);g++) if((m&(1u<<g))!=0u&&gun[g*2].w>0.5){
+	if((m&127u)!=0u) for(int s=0;s<2;s++){ uint b=vis[k+GW*GH*(s+1)]; while(b!=0u){
+		int g=findLSB(b); b&=b-1u; if(gun[(g+s*32)*2].w<0.5) continue; g+=s*32;
 		vec2 e=normalize(w-gun[g*2].xz); float c=dot(e,gun[g*2+1].xy); d+=SEEN+HOT*smoothstep(0.970,0.995,c);
-	}
+	} }
 	return d;
 }
 bool struck(int r, Agent g, float burst, out float t){   // burst: m to the side a heavy round still kills
@@ -97,7 +100,7 @@ bool struck(int r, Agent g, float burst, out float t){   // burst: m to the side
 void main(){
 	uint i=gl_GlobalInvocationID.x;
 	if(pc.mode==0u){
-		if(i<uint(GW*GH)) fine[i]=0u; if(i<uint(CW*CH)) coarse[i]=0u; if(i<uint(CW*CH)) coarse[CW*CH+int(i)]=0u; if(i<128u) best[i]=0xffffffffu; if(i<768u) aim[i]=0xffffffffu;
+		if(i<uint(GW*GH)) fine[i]=0u; if(i<uint(CW*CH)) coarse[i]=0u; if(i<uint(CW*CH)) coarse[CW*CH+int(i)]=0u; if(i<256u) best[i]=0xffffffffu; if(i<uint(MEN)) aim[i]=0xffffffffu;
 		if(i<4u){ waiting[i]=0u; led[i]=0u; } if(i==0u){ ready=0u; alive=0u; shock=0u; corpses=0u; } return;
 	}
 	if(pc.mode==1u){
@@ -107,16 +110,16 @@ void main(){
 	}
 	if(pc.mode==2u||pc.mode==8u){
 		if(i>=uint(GW*GH)) return; ivec2 c=ivec2(int(i)%GW,int(i)/GW); vec2 w=ORG+(vec2(c)+0.5)*2.0;
-		if(w.y<SPAWN_Z-15.0||w.y>END_Z){ phi[i]=1e5; if(pc.mode==8u) vis[i]=0u; return; }
+		if(w.y<SPAWN_Z-15.0||w.y>END_Z){ phi[i]=1e5; if(pc.mode==8u){ vis[i]=0u; vis[i+uint(GW*GH)]=0u; vis[i+uint(2*GW*GH)]=0u; } return; }
 		if(pc.mode==8u){ // which guns can hit a bug here (only recomputed when a gun is lost)
-			uint m=0u;
+			uint m=0u; uvec2 who=uvec2(0u);
 			for(int g=0;g<int(cfg2.x);g++){
 				vec3 e=gun[g*2].xyz; if(gun[g*2].w<0.5) continue; vec2 d=w-e.xz; float l=length(d);
 				if(l>GUN_RANGE||abs(atan(d.x,-d.y)-gun[g*2+1].w)>gun[g*2+1].z) continue;
 				for(int c5=0;c5<5;c5++){   // a bug may stand anywhere in the cell: middle and corners all have to be covered
 					vec2 v=w+(c5==0?vec2(0):vec2((c5&1)==0?0.9:-0.9,c5<3?0.9:-0.9)); vec3 me=vec3(v.x,height(v)+1.4,v.y); bool ok=true; float leaf=0.0; int N=int(l/1.0);
 					for(int k=5;k<N;k++){ vec3 q=mix(e,me,float(k)/float(N)); leaf+=float(flags[ci(cell(q.xz))]); if(leaf>LEAF||height(q.xz)>q.y){ ok=false; break; } }
-					if(ok){ m|=1u<<g; break; }
+					if(ok){ m++; who[g>>5]|=1u<<(g&31); break; }
 				}
 			}
 			// The riflemen's eyes as well: ground is only cover if hardly anyone in the trenches can see a bug there.
@@ -132,7 +135,7 @@ void main(){
 			}
 			if(eyes>=4) m|=0x40000000u;
 			if(abs(w.x)>NEXT) m|=0x80000000u;   // the neighbours' guns
-			vis[i]=m; if(pc.time<0.5) phi[i]=1e5; return;
+			vis[i]=m; vis[i+uint(GW*GH)]=who.x; vis[i+uint(2*GW*GH)]=who.y; if(pc.time<0.5) phi[i]=1e5; return;
 		}
 		if(abs(w.y-line_z(w.x))<2.0){ phi[i]=0.0; return; }
 		float cost=1.0+min(float(fine[i]),30.0)*0.2+danger(int(i),w), b=1e5;
@@ -142,12 +145,12 @@ void main(){
 		}
 		phi[i]=min(b,nook(int(i),w)); return;
 	}
-	if(pc.mode==10u){ if(i<768u){ uint t=aim[i]; tpos[i]=t==0xffffffffu?vec4(0):vec4(a[t&0xffffu].p.xyz+vec3(a[t&0xffffu].v.x,0.0,a[t&0xffffu].v.z)*0.08,1.0); } return; }
+	if(pc.mode==10u){ if(i<uint(MEN)){ uint t=aim[i]; tpos[i]=t==0xffffffffu?vec4(0):vec4(a[t&0x3ffffu].p.xyz+vec3(a[t&0x3ffffu].v.x,0.0,a[t&0x3ffffu].v.z)*0.08,1.0); } return; }
 	if(i>=pc.n) return;
 	Agent g=a[i]; rs=pcg(i*1973u+pc.frame*26699u+7u);
 	if(pc.mode==4u){
 		g.m=vec4(rnd(),0.0,0.0,rnd()*6.28); g.v=vec4(0); g.h=vec4(-1,0,0,1); g.p=vec4(0,-100,0,0);
-		if(rnd()<pc.prefill) spawn(g,mix(SPAWN_Z,-170.0,rnd())); a[i]=g; hide(i); return;
+		if(rnd()<pc.prefill) spawn(g,mix(SPAWN_Z,SPAWN_Z+130.0,rnd())); a[i]=g; hide(i); return;
 	}
 	if(pc.mode==5u){ if(g.p.w!=1.0) return; float t; for(int r=0;r<int(cfg2.z);r++) if(struck(r,g,0.0,t)) atomicMin(best[r],uint(t*100.0)); return; }
 	if(pc.mode==9u){ // who can be shot at, by whom
@@ -155,7 +158,7 @@ void main(){
 		for(int j=0;j<int(cfg2.y);j++){
 			if(man[j].w<1.0) continue; vec3 e=man[j].xyz+vec3(0,1.35,-0.6), t=g.p.xyz+vec3(0,0.9,0); float l=distance(e.xz,t.xz), turn=0.0, own=abs(t.x-man[j].x)*(man[j].w>1.5?0.5:2.5); bool crew=man[j].w>1.5; if(l>(crew?GUN_RANGE:62.0)) continue;
 			if(crew){ int k=int(man[j].w)-2; e=gun[k*2].xyz; vec2 d=normalize(t.xz-e.xz); if(abs(atan(d.x,-d.y)-gun[k*2+1].w)>gun[k*2+1].z||l<4.0) continue; turn=70.0*(1.0-dot(d,gun[k*2+1].xy)); }   // a gun prefers what is near its barrel already
-			uint h=pcg(i*131u+uint(j)*7919u+uint(pc.time*1.5)); uint sc=(min(uint((l+own)*(0.5+float(h&1023u)/1023.0)*(1.0+turn)*20.0),65534u)<<16u)|i; if(sc>=aim[j]) continue;
+			uint h=pcg(i*131u+uint(j)*7919u+uint(pc.time*1.5)); uint sc=(min(uint((l+own)*(0.5+float(h&1023u)/1023.0)*(1.0+turn)*8.0),16382u)<<18u)|i; if(sc>=aim[j]) continue;
 			bool ok=true; float leaf=0.0; int N=int(l/1.2)+1; for(int k=1;k<N;k++){ vec3 q=mix(e,t,float(k)/float(N)); leaf+=1.2*float(flags[ci(cell(q.xz))]); if(leaf>LEAF||(distance(q.xz,e.xz)>5.0&&height(q.xz)>q.y)){ ok=false; break; } }
 			if(ok) atomicMin(aim[j],sc);
 		}
@@ -209,7 +212,7 @@ void main(){
 		}
 		float wob=sin(pc.time*(0.5+g.m.x)+g.m.x*90.0)*0.25; if(!strike) dir=normalize(dir+vec2(-dir.y,dir.x)*wob+vec2(0,1e-5));
 		float ahead=dens(p+dir*2.5), sp=pace*(6.0+2.0*g.m.x)*clamp(1.35-ahead/26.0,0.12,1.0);
-		if(!strike&&(abs(p.y-line(p.x,0))<2.0||abs(p.y-line(p.x,1))<2.0||abs(p.y-line(p.x,2))<2.0)) sp*=0.45;                       // climbing through the trench
+		if(!strike&&in_trench(p)) sp*=0.45;                       // climbing through the trench
 		vec2 want=dir*sp-grad*press*smoothstep(room,room+3.0,here);
 		float wl=length(want); if(wl>8.5) want*=8.5/wl;
 		g.v.xz=mix(g.v.xz,want,1.0-exp(-6.0*dt)); vec2 np=p+g.v.xz*dt;
