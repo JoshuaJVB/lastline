@@ -41,6 +41,9 @@ var dug: Array[PackedVector2Array] = []
 var guns: Array[Gun] = []
 var mortars: Array[Vector3] = []
 var artillery: Array[Vector3] = []           # field guns, battery after battery
+var dumps: Array[Vector3] = []               # ammunition, one per 220 m of front
+var aid: Array[Vector3] = []                 # where the wounded go
+var camp: Array[Vector3] = []                # places for the men who are next, ten by ten
 var marks: Array[Vector3] = []               # ground the mortars are laid on: no gun sees it
 var men: Array[Vector3] = []
 var reserve: Array[Vector3] = []
@@ -67,7 +70,7 @@ func plan(l: Land) -> void:
 	land.wood = grown.duplicate(); _fell(_in_the_way, grown)
 	for i in LINES - 1: _links(i)
 	for i in LINES: lines.append(_bays(_raw[i], [1.6, 1.4, 1.2, 1.0, 0.8][i], [9.0, 10.0, 12.0, 14.0, 16.0][i]))
-	_stumps(); _guns(); _mortars(); _batteries(); _wire(); _dig(); _measure(); _people()
+	_stumps(); _guns(); _mortars(); _batteries(); _rear(); _wire(); _dig(); _measure(); _people()
 
 ## Height of a line at x (its undug middle).
 func z_at(i: int, x: float) -> float:
@@ -150,8 +153,8 @@ func _links(i: int) -> void:
 	found.sort_custom(func(p, q): return p[0] < q[0]); var taken: Array[float] = []
 	for f in found:
 		var mid: float = f[1][4].x; var ok := true
-		for t in taken: ok = ok and absf(t - mid) > 62.0
-		if ok and taken.size() < 13: taken.append(mid); links.append(_bays(f[1], 2.4, 7.0)); link_from.append(i)
+		for t in taken: ok = ok and absf(t - mid) > 44.0
+		if ok and taken.size() < 19: taken.append(mid); links.append(_bays(f[1], 2.4, 7.0)); link_from.append(i)
 
 ## A dug trench is never straight: every few metres it steps aside, so one gun or shell cannot clear it.
 func _bays(raw: PackedVector2Array, wide: float, every: float) -> PackedVector2Array:
@@ -251,6 +254,33 @@ func _batteries() -> void:
 				for m in mortars: if Vector2(m.x, m.z).distance_to(p) < 13.0: bad += 5.0
 			if bad < best: best = bad; bx = x; bd = d
 		for g in 4: var x := bx + (g - 1.5) * 13.0; artillery.append(at(Vector2(x, z_at(LINES - 1, clampf(x, -HALF, HALF)) + bd)))
+
+## A forward dump and an aid post behind the third trench for every 110 m of front, bigger ones behind the guns, then the camp. Flat dry ground, clear of the trees and of each other.
+func _rear() -> void:
+	_dug.clear()                         # 3 m squares with a trench in or beside them
+	for w: PackedVector2Array in lines + links: for q in w: for o: Vector2 in [Vector2.ZERO, Vector2(2, 0), Vector2(-2, 0), Vector2(0, 2), Vector2(0, -2)]: _dug[Vector2i((q + o) / 3.0)] = true
+	for b in BATTERIES:
+		var mid := -HALF + (b + 0.5) * HALF * 2.0 / BATTERIES
+		for what: Array in [[dumps, mid - 45.0], [aid, mid + 45.0]]: what[0].append(at(_flat(what[1], 60.0, 40.0, 62.0, 9.0, LINES - 1)))
+	for b in 8:                          # 0-3 the rear ones, 4-11 the forward ones, one for every 110 m
+		var mid := -HALF + (b + 0.5) * HALF * 0.25
+		for what: Array in [[dumps, mid - 22.0], [aid, mid + 22.0]]: what[0].append(at(_flat(what[1], 26.0, 14.0, 26.0, 5.0, 2)))
+	for g in 20: var p := _flat(-HALF + (g + 0.5) * HALF * 0.1, 14.0, 74.0, 104.0, 8.0, LINES - 1); for a in 10: camp.append(at(p + Vector2(a % 5 * 1.8 - 3.6, a / 5 * 2.0)))
+
+var _dug := {}
+func _flat(mid: float, wide: float, from: float, to: float, size: float, line: int) -> Vector2:
+	var best := 1e9; var out := Vector2.ZERO
+	for x in range(int(mid - wide), int(mid + wide) + 1, 8):
+		for d in range(int(from), int(to) + 1, 6):
+			var p := Vector2(clampf(x, -HALF + 8.0, HALF - 8.0), 0.0); p.y = z_at(line, p.x) + d; var bad := absf(x - mid) * 0.02
+			for o: Vector2 in [Vector2.ZERO, Vector2(size, 0), Vector2(-size, 0), Vector2(0, size), Vector2(0, -size)]:
+				var q := p + o; bad += _steep(q) * 6.0 + (9.0 if land.bed_kind[int(q.y + 500) * Field.W + int(q.x + 450)] > 0.05 or land.in_wood(q.x, q.y) else 0.0) + (9.0 if _dug.has(Vector2i(q / 3.0)) else 0.0)
+			for m in artillery + mortars + dumps + aid: if Vector2(m.x, m.z).distance_to(p) < 20.0: bad += 6.0
+			if line < LINES - 1:
+				var r := Vector2(clampf(roundf(p.x / 80.0) * 80.0, -HALF + 8.0, HALF - 8.0), 0.0); r.y = z_at(line, r.x) + 7.0; if r.distance_to(p) < 14.0: bad += 6.0      # not on top of the resting squads
+				if near_line(p, line + 1) > -9.0: bad += 9.0
+			if bad < best: best = bad; out = p
+	return out
 
 ## Mortars take the ground no gun reaches. They stand where the enemy cannot see them.
 func _mortars() -> void:

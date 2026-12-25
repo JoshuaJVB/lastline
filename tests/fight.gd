@@ -10,6 +10,7 @@ var t0 := 0
 var shooting := false
 var stood := 0      # frames a Warrior stood waiting, and how many of them in plain sight
 var bare := 0
+func _mid(a: PackedFloat32Array) -> float: var b := Array(a); b.sort(); return b[b.size() / 2]
 func _film(e: Array) -> void:
 	var f := m.fight; var x := Garrison.mid(e[2]); var l: int = maxi(e[3] - 1, 0) if e[1] == "back" else e[3]; m.cam.focus = Vector3(x, 0, (m.plan.z_at(l, x) + m.plan.z_at(mini(l + 1, Garrison.LAST), x)) * 0.5); m.cam.dist = 100.0; m.cam._place(1.0)
 	if e[1] == "wait": var w: Dictionary = f.leaders[e[4]]; m.cam.focus = Vector3(w.pos.x, 0, w.pos.y + 15.0); m.cam.dist = 120.0; m.cam._place(1.0)
@@ -36,4 +37,5 @@ func _process(d: float) -> void:
 		var c := {}; for e in f.men.log: c[e[1]] = c.get(e[1], 0) + 1
 		print("FIGHT end %d s land %d: %s | deaths gun/rifle/shell, not led %s, led %s | men left %d | Warriors standing in plain sight %.0f%% of the time | salvoes seen/map %s | real %d s" % [f.clock, Front.number, c, f.horde.out.slice(16, 19), f.horde.out.slice(20, 23), f.men.count(), 100.0 * bare / maxi(stood, 1), f.fired, (Time.get_ticks_msec() - t0) / 1000])
 		var by := []; for e in f.men.log: by.append("%d:%s%d" % [e[0], {"back": "B", "forward": "F", "taken": "T", "failed": "X", "broken": "#"}[e[1]], e[2] + 1])
+		var g := f.men; print("FIGHT rear land %d: %s | squads %d, strength %d, camp %d | guns: rounds left lowest %d, middle %d; would have run dry %d of %d, %d s in all" % [Front.number, g.did, g.teams.filter(func(t): return t.men.size() > 0).size(), g.strength(), g.in_camp(), Array(g.ammo).min(), _mid(g.ammo), Array(g.dry).filter(func(x): return x > 0.0).size(), g.dry.size(), Array(g.dry).reduce(func(a, x): return a + x, 0.0)])
 		print("FIGHT log ", " ".join(by)); get_tree().quit()

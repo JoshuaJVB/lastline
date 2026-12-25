@@ -1,7 +1,7 @@
 class_name Battle extends Node3D
 ## The swarm against the Guard on the new ground. Nobody commands it. Numbers are ours.
 
-var inflow := 1900.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
+var inflow := 1750.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
 const LEADERS := 4
 const RANGE := 105.0
 const HP := 260.0
@@ -32,6 +32,9 @@ var over := false
 var _look := 0.0
 var _men: MultiMesh
 var _dead: MultiMesh
+var _load: MultiMesh             # crates on backs
+var _bear: MultiMesh             # second bearers, and the man between them
+var _poles: MultiMesh
 var _tr: MultiMesh
 var _bl: MultiMesh
 var _mats: Array[ShaderMaterial] = []
@@ -78,6 +81,7 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 			var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = b[2]; mi.mesh = x; mi.material_override = iron; mi.position = b[1]; b[0].add_child(mi)
 	for b in plan.artillery.size() / 4: _bats.append({"cool": rng.randf_range(4.0, SALVO_EVERY), "x": (plan.artillery[b * 4].x + plan.artillery[b * 4 + 3].x) * 0.5, "first": b * 4})
 	men = Garrison.new(); men.setup(self, land, plan)
+	_bear = _multi(Shapes.guard(), men.hands.size() * 2, "res://shaders/guard.gdshader"); _load = _boxes(Vector3(0.62, 0.42, 0.40), Color(0.22, 0.24, 0.13), men.hands.size()); _poles = _boxes(Vector3(0.62, 0.05, 2.0), Color(0.42, 0.40, 0.33), men.hands.size())
 	for q in LEADERS:
 		var b := Shapes.synapse(0); add_child(b); (b.get_child(1) as OmniLight3D).light_energy = 0.0
 		((b.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = 0.08
@@ -88,9 +92,28 @@ func _multi(mesh: Mesh, count: int, shader: String) -> MultiMesh:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = mesh; mm.instance_count = count; mm.custom_aabb = AABB(Vector3(-600, -60, -600), Vector3(1200, 330, 1700))
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; var m := Shapes.mat(shader); mi.material_override = m; _mats.append(m); add_child(mi); return mm
 
+func _boxes(size: Vector3, col: Color, count: int) -> MultiMesh:
+	var b := BoxMesh.new(); b.size = size; var m := StandardMaterial3D.new(); m.albedo_color = col; m.roughness = 0.9; b.material = m
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = b; mm.instance_count = count; mm.custom_aabb = AABB(Vector3(-600, -60, -600), Vector3(1200, 330, 1700))
+	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; add_child(mi); return mm
+
+func _draw_hands() -> void:
+	var away := Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -80, 0))
+	for n in men.hands.size():
+		var h := men.hands[n]; var show := h.man >= 0; var i := maxi(h.man, 0); var b := Basis(Vector3.UP, men.yaw[i]); var p := men.pos[i]; var go := float(men.state[i] == Garrison.GO and men.wait[i] <= 0.0)
+		_load.set_instance_transform(n, Transform3D(b, p + b * Vector3(0, 1.28, 0.42)) if show and not h.bearer and h.full else away)
+		var q := p + b * Vector3(0, 0, 2.3); q.y = land.ground(q.x, q.z); var up := (p - q).normalized(); var tilt := Basis(b.x, up.cross(b.x).normalized() * -1.0, -up) if show else Basis()
+		_bear.set_instance_transform(n * 2, Transform3D(b, q) if show and h.bearer else away); _bear.set_instance_custom_data(n * 2, Color(fposmod(n * 0.41, 1.0), go, 0, 0))
+		var mid := (p + q) * 0.5 + Vector3(0, 0.82, 0)
+		_poles.set_instance_transform(n, Transform3D(tilt, mid) if show and h.bearer else away)
+		_bear.set_instance_transform(n * 2 + 1, Transform3D(tilt * Basis(Vector3.RIGHT, -PI * 0.5), mid + tilt * Vector3(0, 0.18, 0.9)) if show and h.bearer and h.full else away); _bear.set_instance_custom_data(n * 2 + 1, Color(0.3, 0, 0, 0))
+
 func _draw_men() -> void:
+	_draw_hands()
 	for i in Garrison.MAX:
-		if men.state[i] == Garrison.NONE: _men.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -80, 0))); continue
+		if men.state[i] == Garrison.DOWN:
+			_men.set_instance_transform(i, Transform3D(Basis(Vector3.UP, men.yaw[i]) * Basis(Vector3.RIGHT, PI * 0.5), men.pos[i] + Vector3(0, 0.25, 0))); _men.set_instance_custom_data(i, Color(fposmod(i * 0.618, 1.0), 0, 0, 0.25)); continue
+		if men.state[i] == Garrison.NONE or men.state[i] == Garrison.CARRIED: _men.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -80, 0))); continue
 		_men.set_instance_transform(i, Transform3D(Basis(Vector3.UP, men.yaw[i]), men.pos[i])); _men.set_instance_custom_data(i, Color(fposmod(i * 0.618, 1.0), float(men.state[i] == Garrison.GO and men.wait[i] <= 0.0), 0, 0))
 	for g in _guns.size(): _guns[g].rotation = Vector3(0, -men.gun_yaw[g], 0) if men.crewed[g] else Vector3(-0.5, -men.gun_yaw[g], 0.25)
 	for b in _bars.size():

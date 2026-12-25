@@ -63,6 +63,12 @@ func _build() -> void:
 	for m in plan.artillery:
 		for a: Array in [[-1.7, 1.2, 0.3], [1.6, 0.8, -0.4], [0.7, 3.2, 0.2]]: men.append(Transform3D(Basis(Vector3.UP, a[2]), plan.at(Vector2(m.x + a[0], m.z + a[1]))))
 		for a in 3: crates.append(Transform3D(Basis(Vector3.UP, a), plan.at(Vector2(m.x + a * 1.1 - 1.1, m.z + 5.2), 0.3)))
+	var heaps: Array[Transform3D] = []; var canvas: Array[Transform3D] = []
+	for d in plan.dumps:
+		for a in 14: heaps.append(Transform3D(Basis(Vector3.UP, 0.1 * sin(a * 3.0)), plan.at(Vector2(d.x + a % 5 * 1.3 - 2.6, d.z + a / 5 * 1.2 - 1.2), 0.4 + 0.75 * float(a % 3 == 1))))
+	for d in plan.aid:
+		for a in 3: canvas.append(Transform3D(Basis(Vector3.UP, 0.06 * a), plan.at(Vector2(d.x + (a - 1) * 6.0, d.z - 3.0), 1.3)))
+	for g in plan.camp.size() / 10: var c := plan.camp[g * 10 + 2]; for a: float in [-2.6, 2.6]: canvas.append(Transform3D(Basis(Vector3.UP, 1.57), plan.at(Vector2(c.x + a, c.z + 7.0), 1.3)))
 	for w in plan.wire:
 		for k in w.size() - 1:
 			for row: float in [0.0, 3.0]:
@@ -73,6 +79,7 @@ func _build() -> void:
 	_put(Shapes.guard(), Shapes.mat("res://shaders/guard.gdshader"), men)
 	var iron := _solid(Color(0.05, 0.05, 0.055), 0.4); var wood := _solid(Color(0.13, 0.095, 0.065))
 	_put(_cube(Vector3(1.4, 1.1, 0.7)), _solid(Color(0.30, 0.25, 0.17)), bags); _put(_cube(Vector3(0.3, 0.3, 1.9)), iron, tubes)
+	var tent := PrismMesh.new(); tent.size = Vector3(4.0, 2.6, 5.0); _put(tent, _solid(Color(0.36, 0.33, 0.25)), canvas); _put(_cube(Vector3(1.1, 0.75, 0.8)), _solid(Color(0.22, 0.24, 0.13)), heaps)
 	_put(_cube(Vector3(0.12, 1.4, 0.12)), wood, posts); _put(_cube(Vector3(0.05, 0.05, 1.0)), _solid(Color(0.16, 0.13, 0.11), 0.6), strands); _put(_cube(Vector3(0.8, 0.5, 0.6)), wood, crates); _put(_cube(Vector3(0.45, 0.6, 0.45)), wood, cut)
 
 func _tint(cells: Array, col: Color) -> Node3D:
@@ -101,7 +108,7 @@ func _battle() -> void:
 
 func _process(_d: float) -> void:
 	if fight == null: return
-	var m := fight.men; info.text = "%d:%02d%s\nGuardsmen  %d     fallen  %d\nBugs  %d     killed  %d\nThrough the last line  %d\nFlood  %d a second%s" % [int(fight.clock) / 60, int(fight.clock) % 60, "  PAUSED" if fight.paused else ("  x%d" % int(fight.rate) if fight.rate > 1.0 else ""), m.count(), m.lost_men, fight.horde.alive(), fight.horde.killed(), fight.horde.leaked(), fight.inflow, note]
+	var m := fight.men; info.text = "%d:%02d%s\nGuardsmen  %d     fallen  %d\nSquads resting  %d     men in camp  %d     wounded  %d\nBugs  %d     killed  %d\nThrough the last line  %d\nFlood  %d a second%s" % [int(fight.clock) / 60, int(fight.clock) % 60, "  PAUSED" if fight.paused else ("  x%d" % int(fight.rate) if fight.rate > 1.0 else ""), m.strength(), m.lost_men, m.teams.reduce(func(a, t): return a + int(t.resting), 0), m.in_camp(), m.wounded(), fight.horde.alive(), fight.horde.killed(), fight.horde.leaked(), fight.inflow, note]
 	news.text = "\n".join(fight.news)
 
 func _unhandled_input(e: InputEvent) -> void:
