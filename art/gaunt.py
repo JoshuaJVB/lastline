@@ -64,5 +64,5 @@ a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; paints = [x
 for p in paints:
     for w in which:
         t0 = time.time(); clear(); parts = figure(p)
-        if w == 'far': parts = [q for q in parts if q['name'] not in ('jaw', 'hand')]
-        ob = build(parts, {'near': 1.0, 'middle': .36, 'far': .10}[w], .014 if w == 'near' else .018); save('gaunt_%s_%s' % (p, w), ob, parts, {'near': 1024, 'middle': 512, 'far': 128}[w]); print('ART took %.0f s' % (time.time() - t0))
+        if w == 'far': parts = [q for q in parts if q['name'] not in ('jaw', 'hand', 'foot')]      # a few pixels high by then, and up to 200,000 of them
+        ob = build(parts, {'near': 1.0, 'middle': .36, 'far': .045}[w], .014 if w == 'near' else .018); save('gaunt_%s_%s' % (p, w), ob, parts, {'near': 1024, 'middle': 512, 'far': 128}[w]); print('ART took %.0f s' % (time.time() - t0))

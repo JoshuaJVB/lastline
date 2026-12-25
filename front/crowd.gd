@@ -4,6 +4,7 @@ class_name Crowd extends Node3D
 
 const NEAR := 42.0                   # m, at the tactical camera's 45 degrees
 const MIDDLE := 120.0
+const HIGH := 180.0                  # camera height from which far bugs throw no shadow: the sun's shadows end 260 m from the camera (scripts/main.gd)
 const ROOM := [30000, 90000]         # places in the first two lists; what does not fit is drawn one step simpler
 var horde: Horde
 var lists: Array[MultiMeshInstance3D] = []
@@ -36,7 +37,7 @@ func _init_gpu() -> void:
 func _process(_d: float) -> void:
 	var cam := get_viewport().get_camera_3d(); if cam == null or not is_visible_in_tree(): return
 	var a := PackedVector4Array(); for p in cam.get_frustum(): a.append(Vector4(p.normal.x, p.normal.y, p.normal.z, p.d))
-	var o := cam.global_position; a.append(Vector4(o.x, o.y, o.z, tan(deg_to_rad(cam.fov * 0.5)) / tan(deg_to_rad(22.5)))); a.append(Vector4(NEAR, MIDDLE, ROOM[0], ROOM[1]))
+	var o := cam.global_position; lists[2].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if o.y > HIGH else GeometryInstance3D.SHADOW_CASTING_SETTING_ON; a.append(Vector4(o.x, o.y, o.z, tan(deg_to_rad(cam.fov * 0.5)) / tan(deg_to_rad(22.5)))); a.append(Vector4(NEAR, MIDDLE, ROOM[0], ROOM[1]))
 	RenderingServer.call_on_render_thread(_sort.bind(a.to_byte_array()))
 
 func _sort(data: PackedByteArray) -> void:
