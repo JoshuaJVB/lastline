@@ -11,7 +11,12 @@ const REACH := 210.0         # heavy stubber. Real tripod guns do 800 m and more
 const ARC := 0.6             # rad either side
 const CLEAR := 110.0         # m of trees felled ahead of the front trench. Not as far as the guns reach: woods further out stay the swarm's
 const TIMBER := 6.0          # what a front trench with nothing but trees ahead of it costs: it would rather go where there is less to fell
-const GUNS := [16, 14, 13, 4, 13]            # heavy stubbers per line; 64 is what the shader has places for
+const GUNS := [16, 14, 13, 4, 0]             # heavy stubbers per line; the last line has its strongpoints instead
+const FORTS := 7             # strongpoints on the last line: one on the border of every two sectors, and one at each end
+const FORT_GUNS := 6         # each, all round; the shader has places for 96 in all
+const MOUND := 2.0           # m they are raised
+const RING := 11.5           # m from the middle to the trench round it
+const BELT := 7.0            # m from that trench to the wire
 const DEEPEST := 60.0       # m, as far back as the last line may go: the artillery stands behind it
 const TUBES := 12
 const MARKED := 150.0        # m ahead of the front trench the mortars are laid on in advance
@@ -27,6 +32,8 @@ class Gun:
 	var sees := PackedInt32Array()
 class Bay:                   # a side trench behind a line, shaped like a T: a passage and a place to rest, for crates or for the wounded
 	var kind: String; var line: int; var idx: int; var path: PackedVector2Array; var a: Vector2; var b: Vector2; var mid: Vector2; var out: Vector2
+class Fort:                  # a raised strongpoint: guns on top, a trench round it. The last line runs through the southern half of that trench
+	var c: Vector2; var ring: PackedVector2Array; var west: int; var east: int; var stair: int; var view := 0.0; var flat := 0.0      # ring: the northern half, west to east; the others: where on the last line they are; view: share of the ground round it that it sees, and that a trench there would
 class Spot:                  # a place a gun could stand
 	var pos: Vector3
 	var line: int
@@ -62,6 +69,7 @@ var road: PackedVector2Array                 # the track in the hidden country b
 var ways: Array[PackedVector2Array] = []     # the lines and the road
 var wide := PackedByteArray()                # per link: 1 = a supply trench
 var bays: Array[Bay] = []
+var forts: Array[Fort] = []
 var _raw: Array[PackedVector2Array] = []
 
 func at(p: Vector2, up := 0.0) -> Vector3: return Vector3(clampf(p.x, -447, 447), land.ground(p.x, p.y) + up, p.y)
@@ -74,11 +82,11 @@ func plan(l: Land) -> void:
 	for i in range(1, LINES):
 		var far := DEEPEST - (LINES - 1 - i) * 42.0      # leaves room for the lines still to come
 		_line(i, func(x: float) -> Vector2: var z := z_at(i - 1, x); var to := minf(z + 76.0, far); return Vector2(minf(z + 42.0, to - 12.0), to), _second_cost.bind(i - 1) if i < LINES - 1 else _last_cost.bind(i - 1), 7.0 if i < LINES - 1 else 5.0)
-	land.wood = grown.duplicate(); _fell(_in_the_way, grown)
+	_sites(); land.wood = grown.duplicate(); _fell(_in_the_way, grown)
 	_line(LINES, func(x: float) -> Vector2: var z := z_at(LINES - 1, x); return Vector2(z + 62.0, z + 130.0), _road_cost, 4.0)
 	_supply(); for i in LINES - 1: _links(i)
 	for i in LINES: lines.append(_bays(_raw[i], [1.6, 1.4, 1.2, 1.0, 0.8][i], [9.0, 10.0, 12.0, 14.0, 16.0][i]))
-	road = _bays(_raw[LINES], 0.0, 10.0); ways.assign(lines); ways.append(road)
+	_rings(); road = _bays(_raw[LINES], 0.0, 10.0); ways.assign(lines); ways.append(road)
 	_stumps(); _guns(); _mortars(); _batteries(); _rear(); _wire(); _dig(); _measure(); _people()
 
 ## Height of a line at x (its undug middle).
@@ -155,8 +163,8 @@ func _supply() -> void:
 		for g in 3: for k in rows + int(g == 2):
 			var row := []; var zr := []
 			for o in 21:
-				var x := clampf(mid + (o - 10) * 4.0, -HALF + 6.0, HALF - 6.0); var p := Vector2(x, lerpf(z_at(2 + g, x), z_at(3 + g, x), float(k) / rows)); zr.append(p)
-				row.append(2.0 * _seen_from_enemy(p) + 5.0 * _steep(p) + absf(o - 10) * 0.03 + (7.0 if land.bed_kind[int(p.y + 500) * Field.W + int(p.x + 450)] > 0.05 else 0.0) + (3.0 if land.in_wood(p.x, p.y) else 0.0))
+				var x := clampf(mid + (o - 10) * 4.0, -HALF + 6.0, HALF - 6.0); var p := Vector2(x, lerpf(z_at(2 + g, x), z_at(3 + g, x), float(k) / rows)); zr.append(p); var close := _fort_near(p)
+				row.append((30.0 if close < RING + 12.0 else 0.0) + 2.0 * _seen_from_enemy(p) + 5.0 * _steep(p) + absf(o - 10) * 0.03 + (7.0 if land.bed_kind[int(p.y + 500) * Field.W + int(p.x + 450)] > 0.05 else 0.0) + (3.0 if land.in_wood(p.x, p.y) else 0.0))
 			cost.append(row); zs.append(zr)
 		var pick := _best(cost, 4.0, 0.8)
 		for g in 3:
@@ -178,7 +186,8 @@ func _links(i: int) -> void:
 		var pick := _best(cost, 4.0, 0.6); var path := PackedVector2Array(); var sum := 0.0
 		for k in n: path.append(Vector2(x + (pick[k] - 4) * 4.0, lerpf(a, z_at(i + 1, x), k / (n - 1.0)))); sum += cost[k][pick[k]]
 		path[0].y = z_at(i, clampf(path[0].x, -HALF, HALF)); path[n - 1].y = z_at(i + 1, clampf(path[n - 1].x, -HALF, HALF))
-		found.append([sum, path]); x += 10.0
+		if i < LINES - 2 or _fort_near(path[n - 1]) > RING + 8.0: found.append([sum, path])      # none may come out on a strongpoint
+		x += 10.0
 	found.sort_custom(func(p, q): return p[0] < q[0]); var taken: Array[float] = []; var most := 19 if i < 2 else 9
 	if i >= 2: for n in SUPPLY: taken.append(links[n * 3 + i - 2][links[n * 3 + i - 2].size() / 2].x); most += 1
 	for f in found:
@@ -203,7 +212,7 @@ func _bays(raw: PackedVector2Array, wide: float, every: float) -> PackedVector2A
 func near_line(p: Vector2, i: int) -> float: return p.y - z_at(i, clampf(p.x, -HALF, HALF))
 
 ## Felled: everything the guns could otherwise reach ahead of the front trench, and everything between the lines: once a trench is lost, the next one needs a clear view too.
-func _in_the_way(d: float, p: Vector2) -> bool: return d > -CLEAR and near_line(p, LINES - 1) < 6.0
+func _in_the_way(d: float, p: Vector2) -> bool: return (d > -CLEAR and near_line(p, LINES - 1) < 6.0) or _fort_near(p) < 70.0
 
 ## The Guard needs timber and a view.
 func _fell(which: Callable, grown: PackedByteArray) -> void:
@@ -234,7 +243,7 @@ func _guns() -> void:
 		for e in eyes: if absf(e.x - p.x) < 70.0: n += 1; got += int(land.sees(e, at(p, BUG)))
 		weight[k] = (1.0 + 3.0 * (1.0 - float(got) / maxf(n, 1))) * (1.0 + 0.6 * smoothstep(-70.0, -10.0, d))
 	var spots: Array[Spot] = []
-	for i in LINES:
+	for i in LINES - 1:
 		for x in range(-432, 433, 8):
 			var s := Spot.new(); var p := Vector2(x, z_at(i, x)); s.pos = at(p, EYE + 0.1); s.line = i
 			if land.bed_kind[int(p.y + 500) * Field.W + int(p.x + 450)] <= 0.3: spots.append(s)
@@ -249,6 +258,17 @@ func _guns() -> void:
 		var gun := Gun.new(); gun.pos = bs.pos; gun.yaw = by; gun.line = i
 		for c in bs.cells.size(): if absf(bs.yaws[c] - by) <= ARC: gun.sees.append(bs.cells[c]); cover[bs.cells[c]] += 1
 		guns.append(gun)
+	var first := guns.size()
+	for f in forts: for g in FORT_GUNS:
+		var gun := Gun.new(); gun.line = LINES - 1; gun.yaw = wrapf(g * TAU / FORT_GUNS, -PI, PI); gun.pos = at(f.c + Vector2(sin(gun.yaw), -cos(gun.yaw)) * 5.2, EYE + 0.1); guns.append(gun)
+	var job3 := WorkerThreadPool.add_group_task(func(n: int) -> void: _all_round(guns[first + n]), guns.size() - first); WorkerThreadPool.wait_for_group_task_completion(job3)
+	for g in guns.slice(first): for c in g.sees: cover[c] += 1
+
+func _all_round(g: Gun) -> void:
+	for k in weight.size():
+		if weight[k] <= 0.0: continue
+		var v := cell_pos(k) - Vector2(g.pos.x, g.pos.z); var l := v.length()
+		if l < REACH and l > 5.0 and absf(wrapf(atan2(v.x, -v.y) - g.yaw, -PI, PI)) <= ARC and land.sees(g.pos, at(cell_pos(k), BUG)): g.sees.append(k)
 
 func _worth(s: Spot, i: int) -> void:
 	s.value = 0.0; var crowd := 1.0
@@ -327,6 +347,81 @@ func bay_at(p: Vector2) -> Bay:
 	return null
 
 var _dug := {}
+# --- the strongpoints
+
+func _fort_near(p: Vector2) -> float:
+	var b := 1e9
+	for f in forts: b = minf(b, f.c.distance_to(p))
+	return b
+
+## Share of the ground round this place that eyes at this height see: all round near by, further out only towards the enemy.
+func _view(p: Vector2, eye: float) -> float:
+	var e := Vector3(p.x, eye, p.y); var got := 0.0; var all := 0.0
+	for a in 24: for r: float in [18.0, 30.0, 45.0, 60.0, 80.0, 105.0, 135.0, 170.0]:
+		var q := p + Vector2.from_angle(a * TAU / 24.0) * r; if absf(q.x) > HALF or (r > 60.0 and q.y > p.y - r * 0.3): continue
+		all += 1.0; got += float(land.sees(e, at(q, BUG)))
+	return got / all
+
+## Where they stand: the best view within reach of the place each has to hold, on dry, even ground. The last line bends to run through them.
+func _sites() -> void:
+	var raw := _raw[LINES - 1]
+	for n in FORTS:
+		var mid := clampf(-HALF + n * HALF * 2.0 / (FORTS - 1), -HALF + 48.0, HALF - 48.0); var tries: Array[Vector2] = []; var worth := PackedFloat32Array()
+		for x in range(-28, 29, 7): for d: float in [-14.0, -7.0, 0.0, 6.0]: var u := clampf(mid + x, -HALF + 36.0, HALF - 36.0); tries.append(Vector2(u, z_at(LINES - 1, u) + d))
+		worth.resize(tries.size())
+		var job := WorkerThreadPool.add_group_task(func(k: int) -> void: worth[k] = _site(tries[k], mid), tries.size()); WorkerThreadPool.wait_for_group_task_completion(job)
+		var b := 0
+		for k in tries.size(): if worth[k] > worth[b]: b = k
+		var f := Fort.new(); f.c = tries[b]; f.view = _view(f.c, _top(f.c) + 1.1); f.flat = _view(f.c, land.ground(f.c.x, f.c.y) + 0.3); forts.append(f)
+	for f in forts:
+		var top := _top(f.c)
+		for j in range(-10, 11): for i in range(-10, 11):
+			var q := Vector2(floorf(f.c.x) + i, floorf(f.c.y) + j); var k := int(q.y + 500) * Field.W + int(q.x + 450); var up := smoothstep(9.3, 6.3, q.distance_to(f.c))
+			if up > 0.0: land.height[k] = lerpf(land.height[k], top, up); land.mask[k] = maxf(land.mask[k], up * 0.8)
+		for c in raw.size(): raw[c].y = lerpf(raw[c].y, f.c.y, smoothstep(48.0, 12.0, absf(raw[c].x - f.c.x)))
+
+func _top(p: Vector2) -> float:
+	var sum := 0.0; var most := -1e9
+	for a in 12: var q := p + Vector2.from_angle(a * TAU / 12.0) * 6.0; var g := land.ground(q.x, q.y); sum += g; most = maxf(most, g)
+	return maxf(sum / 12.0 + MOUND, most + 0.8)
+
+func _site(p: Vector2, mid: float) -> float:
+	var bad := absf(p.x - mid) * 0.005; var g := land.ground(p.x, p.y)
+	for r: float in [6.0, RING]: for a in 12:
+		var q := p + Vector2.from_angle(a * TAU / 12.0) * r; bad += (0.2 if land.bed_kind[int(q.y + 500) * Field.W + int(q.x + 450)] > 0.05 else 0.0) + 0.006 * maxf(absf(land.ground(q.x, q.y) - g) - 0.8, 0.0)
+	return _view(p, _top(p) + 1.1) - bad
+
+## The last line goes round the southern half; the northern half is a trench of its own.
+func _rings() -> void:
+	var l := lines[LINES - 1]
+	for f in forts:
+		var a := -1; var b := -1
+		for h in l.size(): if l[h].distance_to(f.c) < RING: a = h if a < 0 else a; b = h
+		var from := (l[a] - f.c).angle(); if from < 0.0: from += TAU
+		var to := (l[b] - f.c).angle(); var out := l.slice(0, a); var n := ceili((from - to) * RING); var m := ceili((TAU + to - from) * RING)
+		for h in n + 1: out.append(f.c + Vector2.from_angle(lerpf(from, to, float(h) / n)) * RING)
+		for h in m + 1: f.ring.append(f.c + Vector2.from_angle(lerpf(from, TAU + to, float(h) / m)) * RING)
+		out.append_array(l.slice(b + 1)); l = out
+	lines[LINES - 1] = l
+	for f in forts:
+		f.west = _index(l, f.ring[0]); f.east = _index(l, f.ring[-1]); f.stair = _index(l, f.c + STAIR * RING)
+const STAIR := Vector2(0.5, 0.866)       # between two guns, on the side away from the enemy
+func _index(l: PackedVector2Array, q: Vector2) -> int:
+	var b := 0
+	for h in l.size(): if l[h].distance_squared_to(q) < l[b].distance_squared_to(q): b = h
+	return b
+
+func fort_at(p: Vector2) -> Fort:
+	for f in forts: if f.c.distance_squared_to(p) < (RING + 1.5) * (RING + 1.5): return f
+	return null
+## How to get from the last line to a place in a strongpoint: [where to leave the line, the way from there]. Empty = not in one, or on the line itself.
+func fort_way(p: Vector2) -> Array:
+	var f := fort_at(p); if f == null: return []
+	if f.c.distance_to(p) < RING - 2.5: return [f.stair, PackedVector2Array([f.c + STAIR * RING, f.c + STAIR * 7.0, f.c + STAIR * 2.0, p])]
+	var n := _index(f.ring, p); if n < 2 or n > f.ring.size() - 3 or lines[LINES - 1][_index(lines[LINES - 1], p)].distance_to(p) < f.ring[n].distance_to(p): return []
+	if n < f.ring.size() / 2: return [f.west, f.ring.slice(0, n + 1)]
+	var w := f.ring.slice(n); w.reverse(); return [f.east, w]
+
 ## A flat dry place by the road, out of the enemy's sight.
 func _flat(mid: float, wide_: float, from: float, to: float, size: float) -> Vector2:
 	var best := 1e9; var out := Vector2.ZERO
@@ -355,6 +450,7 @@ func _mortars() -> void:
 		for k in left.size(): if cell_pos(k).distance_to(bp) < 19.0: left[k] = 0.0
 	_dug.clear()                         # 3 m squares with a trench in or beside them
 	for w: PackedVector2Array in lines + links: _mark(w)
+	for f in forts: for j in range(-7, 8): for i in range(-7, 8): if Vector2(i, j).length() < 7.5: _dug[Vector2i(((f.c + Vector2(i, j) * 3.0) / 3.0).floor())] = true
 	var pits := []
 	for x in range(-420, 421, 12):
 		for d: float in [-22.0, -14.0, 14.0, 24.0]:
@@ -387,6 +483,15 @@ func _wire() -> void:
 			run = PackedVector2Array()
 		else: run.append(p[c])
 	if run.size() > 1: wire.append(run)
+	for f in forts:                  # a belt round each strongpoint, open where trenches go through
+		run = PackedVector2Array()
+		for a in 42:
+			var q := f.c + Vector2.from_angle(a * TAU / 41.0) * (RING + BELT); var free := true
+			for l: PackedVector2Array in [lines[LINES - 1]] + links: if free and l[0].distance_to(q) < 130.0: for h in range(0, l.size(), 2): if l[h].distance_squared_to(q) < 14.0: free = false; break
+			if free: run.append(q)
+			if (not free or a == 41):
+				if run.size() > 1: wire.append(run)
+				run = PackedVector2Array()
 
 func _dig() -> void:
 	for q in road:                       # wheels have worn the road bare
@@ -394,6 +499,7 @@ func _dig() -> void:
 	var W := Field.W; var d := PackedFloat32Array(); d.resize(W * Land.DEEP); d.fill(99.0); var base := PackedFloat32Array(); base.resize(W * Land.DEEP); var bed := PackedByteArray(); bed.resize(W * Land.DEEP); var rise := PackedFloat32Array(); rise.resize(W * Land.DEEP); var low := PackedFloat32Array(); low.resize(W * Land.DEEP)
 	dug = lines + links; var broad := PackedFloat32Array(); broad.resize(LINES); for w in wide: broad.append(0.8 if w else 0.0)
 	for y in bays: dug.append(y.path); broad.append(0.0); dug.append(_bar(y)); broad.append(1.0)
+	for f in forts: dug.append(f.ring); broad.append(0.0)
 	for n in dug.size():         # the spoil of a line goes on the enemy's side only: a bank behind it would shelter whoever takes it
 		var l := dug[n]; var bottom := PackedFloat32Array()      # its floor is cut down wherever the ground is too steep to walk
 		for p in l: bottom.append(land.ground(p.x, p.y) - (1.35 if _deep(p) else 0.0))

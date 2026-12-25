@@ -51,12 +51,15 @@ func _solid(c: Color, rough := 0.9) -> StandardMaterial3D: var m := StandardMate
 func _cube(s: Vector3) -> BoxMesh: var b := BoxMesh.new(); b.size = s; return b
 
 func _build() -> void:
-	var men: Array[Transform3D] = []; var bags: Array[Transform3D] = []; var posts: Array[Transform3D] = []; var strands: Array[Transform3D] = []; var tubes: Array[Transform3D] = []; var crates: Array[Transform3D] = []; var cut: Array[Transform3D] = []
+	var masts: Array[Transform3D] = []; var men: Array[Transform3D] = []; var bags: Array[Transform3D] = []; var posts: Array[Transform3D] = []; var strands: Array[Transform3D] = []; var tubes: Array[Transform3D] = []; var crates: Array[Transform3D] = []; var cut: Array[Transform3D] = []
 	for g in plan.guns:
 		var gp := Vector3(g.pos.x, g.pos.y, g.pos.z)
 		for a: float in [-1.0, -0.5, 0.5, 1.0]:
 			var bb := Basis(Vector3.UP, -g.yaw - a); bags.append(Transform3D(bb, Vector3(gp.x, gp.y - 0.55, gp.z) + bb * Vector3(0, 0, -2.3)))
 	for d in plan.dams: if int(d.x) % 2 == 0: bags.append(Transform3D(Basis(), plan.at(d + Vector2(0, -2.2), 0.2)))
+	for f in plan.forts:             # a mast, and sandbags along the edge between the guns
+		masts.append(Transform3D(Basis(), plan.at(f.c, 4.5)))
+		for a in Defence.FORT_GUNS * 3: if a % 3: var y := a * TAU / Defence.FORT_GUNS / 3.0; bags.append(Transform3D(Basis(Vector3.UP, -y), plan.at(f.c + Vector2(sin(y), -cos(y)) * 6.2, 0.4)))
 	for m in plan.mortars:
 		for a: float in [-1.3, 1.3]: tubes.append(Transform3D(Basis(Vector3.RIGHT, -0.5), plan.at(Vector2(m.x + a, m.z), 0.7))); men.append(Transform3D(Basis(Vector3.UP, a), plan.at(Vector2(m.x + a, m.z + 1.2))))
 		for a in 4: crates.append(Transform3D(Basis(Vector3.UP, a), plan.at(Vector2(m.x + a - 1.5, m.z + 5.5), 0.3)))
@@ -89,7 +92,7 @@ func _build() -> void:
 	_put(_cube(Vector3(1.4, 1.1, 0.7)), _solid(Color(0.30, 0.25, 0.17)), bags); _put(_cube(Vector3(0.3, 0.3, 1.9)), iron, tubes)
 	_put(_cube(Vector3(4.2, 0.28, 4.6)), wood, roofs); _put(_cube(Vector3(6.0, 0.08, 4.6)), _solid(Color(0.42, 0.39, 0.30)), cloth); _put(_cube(Vector3(1.3, 1.5, 0.5)), _solid(Color(0.02, 0.018, 0.015)), doors)
 	var tent := PrismMesh.new(); tent.size = Vector3(4.0, 2.6, 5.0); _put(tent, _solid(Color(0.36, 0.33, 0.25)), canvas); _put(_cube(Vector3(1.1, 0.75, 0.8)), _solid(Color(0.22, 0.24, 0.13)), heaps)
-	_put(_cube(Vector3(0.12, 1.4, 0.12)), wood, posts); _put(_cube(Vector3(0.05, 0.05, 1.0)), _solid(Color(0.16, 0.13, 0.11), 0.6), strands); _put(_cube(Vector3(0.8, 0.5, 0.6)), wood, crates); _put(_cube(Vector3(0.45, 0.6, 0.45)), wood, cut)
+	_put(_cube(Vector3(0.12, 1.4, 0.12)), wood, posts); _put(_cube(Vector3(0.05, 0.05, 1.0)), _solid(Color(0.16, 0.13, 0.11), 0.6), strands); _put(_cube(Vector3(0.8, 0.5, 0.6)), wood, crates); _put(_cube(Vector3(0.45, 0.6, 0.45)), wood, cut); _put(_cube(Vector3(0.16, 9.0, 0.16)), iron, masts)
 
 func _tint(cells: Array, col: Color) -> Node3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = col; m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.no_depth_test = true

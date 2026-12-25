@@ -16,6 +16,8 @@ var cols := PackedVector4Array()     # see col in the shader
 var blasts: Array[Vector4] = []
 var nodes := PackedVector4Array()
 var guns := PackedVector4Array()     # 2 per gun
+var forts := PackedVector4Array()    # strongpoints: x, z, radius, men in it
+var want := PackedVector4Array()     # per creature, for its rush: x, z, 1 storm the strongpoint there / 2 slip through there, m to either side
 var men := PackedVector4Array()
 var rays := PackedVector4Array()     # 2 per ray
 var shots: Array = []                # what the caller wants to know again with each ray's result
@@ -35,7 +37,7 @@ const SLICES := 4                   # as in the shader
 const FIGHT_Z := 150.0               # as in the shader
 
 func setup(field: Field) -> void:
-	coarse.resize(CW * CH * 2); out.resize(3352); targets.resize(MEN); cols.resize(226); nodes.resize(4)
+	coarse.resize(CW * CH * 2); out.resize(3352); targets.resize(MEN); cols.resize(226); nodes.resize(4); forts.resize(8); want.resize(4)
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
 	mm.mesh = Shapes.xeno(); mm.instance_count = n; mm.custom_aabb = AABB(Vector3(-450, -20, -500), Vector3(900, 80, 1460))
 	multimesh = mm; material_override = Shapes.mat("res://shaders/xeno.gdshader")
@@ -46,7 +48,7 @@ func _init_gpu(field: Field) -> void:
 	_shader = _rd.shader_create_from_spirv((load("res://shaders/horde.glsl") as RDShaderFile).get_spirv()); _pipe = _rd.compute_pipeline_create(_shader)
 	var c := Field.GW * Land.ROWS
 	_buf = [_mk(n * 64), RenderingServer.multimesh_get_buffer_rd_rid(multimesh.get_rid()), _mk(c * 4), _mk(c * 4), _mk(c * 4, field.flags.to_byte_array()),
-		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 12), _mk(39056), _mk(37984)]
+		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 16), _mk(40272), _mk(37984)]
 	var us: Array[RDUniform] = []
 	for i in _buf.size():
 		var u := RDUniform.new(); u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER; u.binding = i; u.add_id(_buf[i]); us.append(u)
@@ -61,7 +63,7 @@ func step(dt: float) -> void:
 	var nr := mini(rays.size() / 2, 256); var nb := mini(blasts.size(), 32)
 	var a := PackedVector4Array([Vector4(spawn_p, 0, 0, 0), Vector4(guns.size() / 2, men.size(), nr, nb)])
 	var pad := func(src: PackedVector4Array, size_: int) -> void: var b := src.slice(0, size_); b.resize(size_); a.append_array(b)
-	pad.call(PackedVector4Array(blasts), 32); pad.call(nodes, 4); a.append(going); pad.call(guns, 128); pad.call(men, MEN); pad.call(rays, 512); pad.call(cols, 226)
+	pad.call(PackedVector4Array(blasts), 32); pad.call(nodes, 4); a.append(going); pad.call(guns, 192); pad.call(men, MEN); pad.call(rays, 512); pad.call(cols, 226); pad.call(forts, 8); pad.call(want, 4)
 	var sent := shots.slice(0, nr); shots = shots.slice(nr); rays = rays.slice(nr * 2); blasts.clear()
 	RenderingServer.call_on_render_thread(_step_gpu.bind(dt, a.to_byte_array(), sent, guns_changed)); guns_changed = false
 

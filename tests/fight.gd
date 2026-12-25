@@ -35,7 +35,7 @@ func _process(d: float) -> void:
 		if hits.size() >= int(m.arg("nth", "1")): shooting = true; _film(hits[int(m.arg("nth", "1")) - 1])
 	if f.clock > secs or f.over:
 		var c := {}; for e in f.men.log: c[e[1]] = c.get(e[1], 0) + 1
-		print("FIGHT end %d s land %d: %s | deaths gun/rifle/shell, not led %s, led %s | men left %d | Warriors standing in plain sight %.0f%% of the time | salvoes seen/map %s | real %d s" % [f.clock, Front.number, c, f.horde.out.slice(16, 19), f.horde.out.slice(20, 23), f.men.count(), 100.0 * bare / maxi(stood, 1), f.fired, (Time.get_ticks_msec() - t0) / 1000])
+		print("FIGHT end %d s land %d: %s | deaths gun/rifle/shell, not led %s, led %s | men left %d | rushes at trench/storm/past %s | in the strongpoints %s | Warriors standing in plain sight %.0f%% of the time | salvoes seen/map %s | real %d s" % [f.clock, Front.number, c, f.horde.out.slice(16, 19), f.horde.out.slice(20, 23), f.men.count(), f.went, range(7).map(func(n): return f.men.men_of(4, clampi(n * 2, 0, 11)).size()), 100.0 * bare / maxi(stood, 1), f.fired, (Time.get_ticks_msec() - t0) / 1000])
 		var by := []; for e in f.men.log: by.append("%d:%s%d" % [e[0], {"back": "B", "forward": "F", "taken": "T", "failed": "X", "broken": "#"}[e[1]], e[2] + 1])
 		var g := f.men; print("FIGHT rear land %d: %s | squads %d, strength %d, camp %d | guns: rounds left lowest %d, middle %d; would have run dry %d of %d, %d s in all" % [Front.number, g.did, g.teams.filter(func(t): return t.men.size() > 0).size(), g.strength(), g.in_camp(), Array(g.ammo).min(), _mid(g.ammo), Array(g.dry).filter(func(x): return x > 0.0).size(), g.dry.size(), Array(g.dry).reduce(func(a, x): return a + x, 0.0)])
 		print("FIGHT log ", " ".join(by)); get_tree().quit()

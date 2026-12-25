@@ -8,7 +8,7 @@ const LINES := Defence.LINES
 const PARTS := 16              # what the officers do, spread over the steps of half a second
 const LAST := LINES - 1
 const FULL := 1000              # men the front is kept up to
-const START := [20, 20, 10, 2, 10]   # men a sector has on each line at the start: in squads of ten; the fourth line is kept nearly empty, to fall back into
+const START := [20, 20, 10, 2, 20]   # men a sector has on each line at the start: in squads of ten; the fourth line is kept nearly empty, to fall back into. The last number is for a strongpoint
 const SECS := 12
 const TOUGH := 10.0             # blows a man takes; 4 a second at most
 const WALK := 3.2               # m/s through a trench
@@ -19,7 +19,7 @@ const GUN_RATE := 30.0
 const GUN_TURN := 0.8
 const GUN_SPREAD := 0.008
 const PUNCH := 1.5
-const NEED := [22, 20, 18, 16, 12]      # men a sector wants on each line while that line is the one that holds
+const NEED := [22, 20, 18, 16, 28]      # men a sector wants on each line while that line is the one that holds; the last: a strongpoint, for the two sectors it stands between
 const BREAK := 0.35             # share of them left when it falls back
 const SWAMP := 3                # bugs per man in and beside the trench: more than that for 1.5 s and they leave while they can
 const STAY := 6.0               # s the rear guard, one man in four, holds on after the order
@@ -44,7 +44,7 @@ enum {NONE, POST, GO, DOWN, CARRIED}
 enum {HOLD, BACK, FORWARD, HURT, RELIEF, MARCH, JOB}
 
 class Post:
-	var at: Vector3; var line: int; var sec: int; var idx: int; var gun := -1; var man := -1; var rest := false
+	var at: Vector3; var line: int; var sec: int; var idx: int; var gun := -1; var man := -1; var rest := false; var out := 0.0      # out: which way he looks
 
 class Team:                      # a squad: ten men who go up and come back together
 	var men: Array[int] = []; var tired := 0.0; var line := 0; var sec := 0; var resting := false; var home := -1; var relief := -1; var relieves := -1
@@ -104,6 +104,7 @@ var log: Array = []              # [time, what, sector, line]
 var blocks: Array = []           # [line, x] where a trench is blocked beside a lost sector
 
 static func sec_of(x: float) -> int: return clampi(int((x + Defence.HALF) / (Defence.HALF * 2.0) * SECS), 0, SECS - 1)
+static func fort_of(k: int) -> int: return (k + 1) / 2
 static func mid(k: int) -> float: return -Defence.HALF + (k + 0.5) * Defence.HALF * 2.0 / SECS
 
 func setup(b: Battle, l: Land, p: Defence) -> void:
@@ -115,6 +116,7 @@ func setup(b: Battle, l: Land, p: Defence) -> void:
 	for i in LINES:
 		by.append([]); bugs.append([]); _cells.append([]); var ln := plan.lines[i]
 		for k in SECS: by[i].append([]); bugs[i].append(0); _cells[i].append(_near(i, k))
+		if i == LAST: _man_forts(); continue
 		var spots := []                # guns first, then a man every 3 m or so between them
 		for g in plan.guns.size(): if plan.guns[g].line == i: var q := Vector2(plan.guns[g].pos.x, plan.guns[g].pos.z); spots.append([q, g, nearest(i, q)])
 		for h in range(2, ln.size() - 2, 3):
@@ -127,6 +129,7 @@ func setup(b: Battle, l: Land, p: Defence) -> void:
 	for n in plan.links.size(): var i := plan.link_from[n]; _join.append([i, nearest(i, plan.links[n][0]), nearest(i + 1, plan.links[n][-1]), plan.wide[n]])
 	for i in LINES:                  # who stands where when it starts
 		for k in SECS:
+			if i == LAST and k % 2 == 1 and k < SECS - 1: continue      # a strongpoint only once
 			var want: int = START[i]; var all: Array = by[i][k].filter(func(o: int) -> bool: return posts[o].gun >= 0); all.append_array(by[i][k].filter(func(o: int) -> bool: return posts[o].gun < 0))
 			var some := all.filter(func(o: int) -> bool: return posts[o].gun >= 0); var rest_ := all.slice(some.size()); var left := maxi(want - some.size(), 0); var step := maxf(float(rest_.size()) / maxf(left, 1), 1.0); var j := 0.0
 			while j < rest_.size() and left > 0: some.append(rest_[int(j)]); j += step; left -= 1
@@ -144,6 +147,18 @@ func setup(b: Battle, l: Land, p: Defence) -> void:
 	for d in 8:
 		for n in CARRIERS + HAULERS + BEARERS: var h := Hand.new(); h.bearer = n >= CARRIERS + HAULERS; h.hauler = not h.bearer and n >= CARRIERS; h.dump = d; h.man = _man(_yard(h)); hands.append(h)
 
+## Posts in the strongpoints: the guns on top, riflemen in the trench all round. Two sectors share one, so both have the same list.
+func _man_forts() -> void:
+	for n in plan.forts.size():
+		var f := plan.forts[n]; var all := []; var spots := []; var ln := plan.lines[LAST]
+		for g in plan.guns.size(): if plan.guns[g].line == LAST and plan.fort_at(Vector2(plan.guns[g].pos.x, plan.guns[g].pos.z)) == f: spots.append([f.c.lerp(Vector2(plan.guns[g].pos.x, plan.guns[g].pos.z), 0.85), g])
+		for h in range(1, f.ring.size() - 1, 2): spots.append([f.ring[h], -1])
+		for h in range(f.west + 1, f.east, 2): spots.append([ln[h], -1])
+		for s: Array in spots:
+			var q: Vector2 = s[0]; var o := Post.new(); o.line = LAST; o.gun = s[1]; var w := plan.fort_way(q); o.idx = w[0] if w.size() else nearest(LAST, q); o.sec = clampi(n * 2 - int(q.x < f.c.x), 0, SECS - 1)
+			o.at = plan.at(q, 0.0 if o.gun >= 0 else 0.75); o.out = atan2(f.c.x - q.x, f.c.y - q.y); posts.append(o); all.append(posts.size() - 1)
+		for k in SECS: if fort_of(k) == n: by[LAST][k] = all
+
 func nearest(i: int, q: Vector2) -> int:
 	var b := 0; var bd := 1e9; var ln := plan.ways[i]
 	var c := int((q.x + Defence.HALF) / (Defence.HALF * 2.0) * ln.size())      # a line runs steadily from left to right: only look near where it should be
@@ -151,6 +166,10 @@ func nearest(i: int, q: Vector2) -> int:
 	return b
 
 func _near(i: int, k: int) -> PackedInt32Array:
+	if i == LAST:                    # at a strongpoint: all round it, wire and all
+		var got := PackedInt32Array(); var f := plan.forts[fort_of(k)]
+		for b in range(-3, 4): for a in range(-3, 4): var p := f.c + Vector2(a, b) * 8.0; if p.distance_to(f.c) < 23.0: got.append(int((p.y + 500.0) / 8.0) * Horde.CW + int((p.x + 450.0) / 8.0))
+		return got
 	var out := PackedInt32Array(); var w := Defence.HALF * 2.0 / SECS; var x := -Defence.HALF + k * w
 	while x < -Defence.HALF + (k + 1) * w:
 		var z := plan.z_at(i, x)
@@ -160,7 +179,7 @@ func _near(i: int, k: int) -> PackedInt32Array:
 
 func _born(o: int) -> int:
 	var i := _man(posts[o].at); if i < 0: return -1
-	hp[i] = TOUGH * (2.0 if posts[o].gun >= 0 else 1.0); post[i] = o; posts[o].man = i; return i
+	hp[i] = TOUGH * (2.0 if posts[o].gun >= 0 else 1.0); post[i] = o; posts[o].man = i; yaw[i] = posts[o].out; return i
 
 ## A man standing somewhere, with no post yet.
 func _man(at: Vector3) -> int:
@@ -219,8 +238,12 @@ func _walk_to(i: int, line: int, idx: int, end: Vector2, reason: int, delay := 0
 	var out := plan.bay_at(here); var into := plan.bay_at(end); way[i] = PackedVector2Array()
 	if out and out == into: way[i].append(end); walked[i] = 0.0; state[i] = GO; why[i] = reason; wait[i] = delay; return
 	if out: way[i] = out.path.duplicate(); way[i].reverse(); la = out.line; a = out.idx      # out through the passage
+	var up := plan.fort_way(here) if out == null else []; var in_ := plan.fort_way(end) if into == null else []      # the same for a strongpoint
+	if up.size(): way[i] = up[1].duplicate(); way[i].reverse(); la = LAST; a = up[0]
+	if in_.size(): line = LAST; idx = in_[0]
 	if into: line = into.line; idx = into.idx
 	way[i].append_array(route(la, a, line, idx)); if into: way[i].append_array(into.path)
+	if in_.size(): way[i].append_array(in_[1])
 	way[i].append(end); walked[i] = 0.0; state[i] = GO; why[i] = reason; wait[i] = delay
 
 ## To somewhere behind the lines: through the trench just in front of it.
@@ -288,8 +311,13 @@ func _sector(k: int) -> void:
 		var men := men_of(h, k); var need: int = NEED[h]; swamped[k] = swamped[k] + 1 if bugs[h][k] > men.size() * SWAMP else 0
 		var cut := k > 0 and k < SECS - 1 and held[k - 1] > h and held[k + 1] > h      # both neighbours gone
 		if h < LAST and clock > 5.0 and (men.size() < need * BREAK or (cut and men.size() < need * 0.7) or swamped[k] >= 3): _fall_back(k, men)
-		elif h == LAST and men.is_empty() and rested(mid(k), 9.0, 1).is_empty(): held[k] = LINES; fell[k] = clock; _note("broken", k, LAST)
+		elif h == LAST and men.is_empty():      # they never leave a strongpoint: it is lost when nobody in it is left
+			if held.count(LINES) == 0 or range(SECS).all(func(o: int) -> bool: return o == k or fort_of(o) != fort_of(k) or held[o] < LINES): _note("broken", k, LAST)
+			held[k] = LINES; fell[k] = clock
 		elif men.size() < need * 0.8 and clock - asked[k] > 8.0: _help(k, h, need - men.size())
+	var last := men_of(LAST, k)
+	if h == LINES and Array(last).reduce(func(a: int, i: int) -> int: return a + int(state[i] == POST), 0) >= 8: held[k] = LAST; push[k] = -1.0      # retaken from the sector next door
+	elif h < LAST and last.size() < 12 and bugs[LAST][k] <= 5 and clock - asked[k] > 8.0: _help(k, LAST, 10)      # a strongpoint is never left empty
 	if held[k] > 0: _forward(k)
 	if held[k] < LINES: _recrew(k); _relief(k); if (_turn + k) % 6 == 0: _ease(k)
 
@@ -317,7 +345,7 @@ func _forward(k: int) -> void:
 	if push[k] < 0.0:
 		if clock - fell[k] < REST or bugs[l][k] >= QUIET or (held[k] < LINES and bugs[held[k]][k] >= QUIET): return
 		var squad := []; for t: int in rested(mid(k)).slice(0, 2): squad.append_array(teams[t].men)
-		if held[k] < LINES: for i in men_of(held[k], k): if squad.size() < 18 and state[i] == POST and posts[post[i]].gun < 0 and men_of(held[k], k).size() > 12: squad.append(i)
+		if held[k] < LINES: for i in men_of(held[k], k): if squad.size() < 18 and state[i] == POST and posts[post[i]].gun < 0 and men_of(held[k], k).size() > (24 if held[k] == LAST else 12): squad.append(i)
 		if squad.size() < 12: return
 		push[k] = clock; _note("forward", k, l)
 		for i: int in squad: var o := open_post(l, k, mid(k) + rng.randf_range(-36, 36)); if o >= 0: _unhome(i); send(i, o, FORWARD, rng.randf() * 1.5)
@@ -423,7 +451,7 @@ func _there(i: int) -> void:
 		if posts[o].gun >= 0: hp[i] = maxf(hp[i], TOUGH)
 	elif post[i] >= 0: why[i] = HOLD; pos[i] = posts[post[i]].at
 	elif why[i] == HURT: wait[i] = HEAL
-	yaw[i] = (fposmod(i * 0.618, 1.0) - 0.5) * 0.7
+	yaw[i] = (posts[post[i]].out if post[i] >= 0 else 0.0) + (fposmod(i * 0.618, 1.0) - 0.5) * 0.7
 
 # --- behind the lines, twice a second
 
@@ -580,6 +608,7 @@ func step(dt: float) -> void:
 		var x := c * 8.0 - 450.0; var h := held[sec_of(x)]; var z := []
 		for l in LINES: z.append(plan.z_at(l, x))
 		hz.cols[c * 2] = Vector4(z[0], z[1], z[2], z[3]); hz.cols[c * 2 + 1] = Vector4(z[4], z[h] if h < LINES else z[LAST] + 60.0, 0, 0)
+	for n in plan.forts.size(): var f := plan.forts[n]; hz.forts[n] = Vector4(f.c.x, f.c.y, Defence.RING, men_of(LAST, clampi(n * 2, 0, SECS - 1)).size())
 
 ## A quarter of those who go down can still drag themselves back, a quarter must be fetched, half are dead.
 func _fall(i: int) -> void:
@@ -617,7 +646,7 @@ func reach(o: Vector3, d: Vector3, far: float) -> float:
 
 func _gun(g: int, t: Vector4, dt: float) -> void:
 	var on := t.w > 0.5; gun_cool[g] -= dt; var e := plan.guns[g].pos
-	if on: gun_want[g] = clampf(atan2(t.x - e.x, e.z - t.z), plan.guns[g].yaw - Defence.ARC, plan.guns[g].yaw + Defence.ARC)
+	if on: gun_want[g] = plan.guns[g].yaw + clampf(wrapf(atan2(t.x - e.x, e.z - t.z) - plan.guns[g].yaw, -PI, PI), -Defence.ARC, Defence.ARC)
 	gun_yaw[g] = move_toward(gun_yaw[g], gun_want[g], GUN_TURN * dt)
 	if not on or absf(gun_yaw[g] - gun_want[g]) > 0.06: gun_cool[g] = maxf(gun_cool[g], 0.0); return
 	while gun_cool[g] <= 0.0:
