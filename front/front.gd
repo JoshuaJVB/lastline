@@ -64,9 +64,17 @@ func _build() -> void:
 		for a: Array in [[-1.7, 1.2, 0.3], [1.6, 0.8, -0.4], [0.7, 3.2, 0.2]]: men.append(Transform3D(Basis(Vector3.UP, a[2]), plan.at(Vector2(m.x + a[0], m.z + a[1]))))
 		for a in 3: crates.append(Transform3D(Basis(Vector3.UP, a), plan.at(Vector2(m.x + a * 1.1 - 1.1, m.z + 5.2), 0.3)))
 	var heaps: Array[Transform3D] = []; var canvas: Array[Transform3D] = []
-	for d in plan.dumps:
+	var roofs: Array[Transform3D] = []; var cloth: Array[Transform3D] = []; var doors: Array[Transform3D] = []
+	for y in plan.bays:
+		var t := (y.b - y.a).normalized(); var turn := Basis(Vector3.UP, -t.angle()); var top := land.ground(y.mid.x, y.mid.y)
+		if y.kind == "ammo": for a in 12: var q := y.mid + t * (a % 6 - 2.5) * 1.25 + y.out * 1.35; heaps.append(Transform3D(turn, Vector3(q.x, top + 0.4 + a / 6 * 0.75, q.y)))
+		elif y.kind == "aid": var q := y.mid - t * 2.0; cloth.append(Transform3D(turn * Basis(Vector3.RIGHT, 0.12), Vector3(q.x, top + 2.15, q.y)))
+		else:
+			roofs.append(Transform3D(turn, Vector3(y.mid.x, top + 2.0, y.mid.y)))
+			for a: float in [-4.6, 4.6]: var q := y.mid + t * a + y.out * 2.35; doors.append(Transform3D(turn, Vector3(q.x, top + 0.7, q.y)))
+	for d in plan.dumps.slice(0, 4):
 		for a in 14: heaps.append(Transform3D(Basis(Vector3.UP, 0.1 * sin(a * 3.0)), plan.at(Vector2(d.x + a % 5 * 1.3 - 2.6, d.z + a / 5 * 1.2 - 1.2), 0.4 + 0.75 * float(a % 3 == 1))))
-	for d in plan.aid:
+	for d in plan.aid.slice(0, 4):
 		for a in 3: canvas.append(Transform3D(Basis(Vector3.UP, 0.06 * a), plan.at(Vector2(d.x + (a - 1) * 6.0, d.z - 3.0), 1.3)))
 	for g in plan.camp.size() / 10: var c := plan.camp[g * 10 + 2]; for a: float in [-2.6, 2.6]: canvas.append(Transform3D(Basis(Vector3.UP, 1.57), plan.at(Vector2(c.x + a, c.z + 7.0), 1.3)))
 	for w in plan.wire:
@@ -79,6 +87,7 @@ func _build() -> void:
 	_put(Shapes.guard(), Shapes.mat("res://shaders/guard.gdshader"), men)
 	var iron := _solid(Color(0.05, 0.05, 0.055), 0.4); var wood := _solid(Color(0.13, 0.095, 0.065))
 	_put(_cube(Vector3(1.4, 1.1, 0.7)), _solid(Color(0.30, 0.25, 0.17)), bags); _put(_cube(Vector3(0.3, 0.3, 1.9)), iron, tubes)
+	_put(_cube(Vector3(4.2, 0.28, 4.6)), wood, roofs); _put(_cube(Vector3(6.0, 0.08, 4.6)), _solid(Color(0.42, 0.39, 0.30)), cloth); _put(_cube(Vector3(1.3, 1.5, 0.5)), _solid(Color(0.02, 0.018, 0.015)), doors)
 	var tent := PrismMesh.new(); tent.size = Vector3(4.0, 2.6, 5.0); _put(tent, _solid(Color(0.36, 0.33, 0.25)), canvas); _put(_cube(Vector3(1.1, 0.75, 0.8)), _solid(Color(0.22, 0.24, 0.13)), heaps)
 	_put(_cube(Vector3(0.12, 1.4, 0.12)), wood, posts); _put(_cube(Vector3(0.05, 0.05, 1.0)), _solid(Color(0.16, 0.13, 0.11), 0.6), strands); _put(_cube(Vector3(0.8, 0.5, 0.6)), wood, crates); _put(_cube(Vector3(0.45, 0.6, 0.45)), wood, cut)
 

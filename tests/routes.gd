@@ -19,7 +19,7 @@ func _ready() -> void:
 				var d := p.dumps[4 + k % 8]; a = Vector2(d.x, d.z); var near := g.posts.filter(func(q): return q.gun >= 0 and q.line < 2 and absf(q.at.x - d.x) < 60.0)
 				if near.is_empty(): continue
 				o = near[k % near.size()]
-			else: var q := (0 if "third" in what else 110) + k % 110; a = Vector2(p.reserve[q].x, p.reserve[q].z); var near := g.posts.filter(func(e): return e.line == 0 and not e.rest and absf(e.at.x - a.x) < 40.0); o = near[k % near.size()]
+			else: var q := (0 if "third" in what else 120) + k % 80; a = Vector2(p.reserve[q].x, p.reserve[q].z); var near := g.posts.filter(func(e): return e.line == 0 and not e.rest and absf(e.at.x - a.x) < 40.0); o = near[k % near.size()]
 			var i := 0; g.pos[i] = Vector3(a.x, 0, a.y); g._walk_to(i, o.line, o.idx, Vector2(o.at.x, o.at.z), Garrison.JOB); var w := g.way[i].duplicate(); w.insert(0, a); var c := a.distance_to(Vector2(o.at.x, o.at.z)); walk += _len(w); crow += c; worst = maxf(worst, _len(w)); n += 1
 		print("ROUTES %s: %.0f m walked, %.0f m straight, worst %.0f m" % [what, walk / n, crow / n, worst])
 	get_tree().quit()

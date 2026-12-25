@@ -124,7 +124,7 @@ func setup(b: Battle, l: Land, p: Defence) -> void:
 		for s: Array in spots:
 			var o := Post.new(); o.line = i; o.gun = s[1]; o.idx = s[2]; var q: Vector2 = ln[o.idx]; o.sec = sec_of(q.x); o.at = plan.at(q, 0.75 if plan._deep(q) else 0.0); posts.append(o); by[i][o.sec].append(posts.size() - 1)
 	for n in plan.reserve.size(): var r := plan.reserve[n]; var o := Post.new(); o.line = plan.reserve_line[n]; o.rest = true; o.idx = nearest(o.line, Vector2(r.x, r.z)); o.sec = sec_of(r.x); o.at = r; posts.append(o); rests.append(o)
-	for n in plan.links.size(): var i := plan.link_from[n]; _join.append([i, nearest(i, plan.links[n][0]), nearest(i + 1, plan.links[n][-1])])
+	for n in plan.links.size(): var i := plan.link_from[n]; _join.append([i, nearest(i, plan.links[n][0]), nearest(i + 1, plan.links[n][-1]), plan.wide[n]])
 	for i in LINES:                  # who stands where when it starts
 		for k in SECS:
 			var want: int = START[i]; var all: Array = by[i][k].filter(func(o: int) -> bool: return posts[o].gun >= 0); all.append_array(by[i][k].filter(func(o: int) -> bool: return posts[o].gun < 0))
@@ -139,13 +139,13 @@ func setup(b: Battle, l: Land, p: Defence) -> void:
 		for a in 10: _join_team(_born(posts.find(rests[q * 10 + a])), teams.size() - 1)
 	for n in tents.size():                 # half the camp is there, some of the rest are on the road
 		if n / 10 % 2 == 0: tents[n] = _man(plan.camp[n])
-		elif n < 120: var z := 190.0 + n / 20 * 115.0; tents[n] = _man(plan.at(Vector2(plan.camp[n].x + n % 2 * 1.4, z + n % 10 / 2 * 2.0))); _march(tents[n], n)
+		elif n < 120: var z := 330.0 + n / 20 * 95.0; tents[n] = _man(plan.at(Vector2(plan.camp[n].x + n % 2 * 1.4, z + n % 10 / 2 * 2.0))); _march(tents[n], n)
 	stock.resize(8); stock.fill(STOCK)
 	for d in 8:
 		for n in CARRIERS + HAULERS + BEARERS: var h := Hand.new(); h.bearer = n >= CARRIERS + HAULERS; h.hauler = not h.bearer and n >= CARRIERS; h.dump = d; h.man = _man(_yard(h)); hands.append(h)
 
 func nearest(i: int, q: Vector2) -> int:
-	var b := 0; var bd := 1e9; var ln := plan.lines[i]
+	var b := 0; var bd := 1e9; var ln := plan.ways[i]
 	var c := int((q.x + Defence.HALF) / (Defence.HALF * 2.0) * ln.size())      # a line runs steadily from left to right: only look near where it should be
 	for h in range(clampi(c - 90, 0, ln.size() - 1), clampi(c + 90, 1, ln.size())): var d := ln[h].distance_squared_to(q); if d < bd: bd = d; b = h
 	return b
@@ -176,7 +176,11 @@ func _leave_team(i: int) -> void:
 	team[i] = -1; takes[i] = -1
 ## Do the forward dump and aid post still have a held trench in front of them?
 func _forward_ok(d: int) -> bool: return maxi(held[sec_of(d * 110.0 - 435.0)], held[sec_of(d * 110.0 - 335.0)]) <= 2
-func _yard(h: Hand) -> Vector3: var q := h.dump + 4 if not h.hauler and _forward_ok(h.dump) else h.dump / 2; var p := plan.aid[q] if h.bearer else plan.dumps[q]; return plan.at(Vector2(p.x + rng.randf_range(-6, 6), p.z + rng.randf_range(3, 7)))
+func _yard(h: Hand) -> Vector3: var q := h.dump + 4 if not h.hauler and _forward_ok(h.dump) else h.dump / 2; var p := plan.aid[q] if h.bearer else plan.dumps[q]; return _spot(p, 3.0, 7.0)
+## Somewhere at a dump or an aid post: in its side trench, or on the ground by the road.
+func _spot(p: Vector3, near: float, far: float) -> Vector3:
+	var y := plan.bay_at(Vector2(p.x, p.z)); if y: return plan.at(y.a.lerp(y.b, rng.randf_range(0.1, 0.9)) + y.out * rng.randf_range(-0.9, 0.5))
+	return plan.at(Vector2(p.x + rng.randf_range(-6, 6), p.z + rng.randf_range(near, far)))
 func _march(i: int, n: int) -> void:
 	way[i] = PackedVector2Array([Vector2(pos[i].x, plan.camp[n].z + 40.0), Vector2(plan.camp[n].x, plan.camp[n].z)]); walked[i] = 0.0; state[i] = GO; why[i] = MARCH; wait[i] = 0.0
 
@@ -191,17 +195,18 @@ func _part(l: PackedVector2Array, a: int, b: int) -> PackedVector2Array:
 	var r := l.slice(b, a + 1); r.reverse(); return r
 
 func route(la: int, a: int, lb: int, b: int) -> PackedVector2Array:
-	if la == lb: return _part(plan.lines[la], a, b)
+	if la == lb: return _part(plan.ways[la], a, b)
 	var fwd := lb > la; var from := la if fwd else la - 1; var best := 1e9; var bn := -1
 	for n in _join.size():
 		if _join[n][0] != from: continue
 		var ja: int = _join[n][1 if fwd else 2]; var jb: int = _join[n][2 if fwd else 1]
 		var c := absf(a - ja) + plan.links[n].size() + absf(b - jb) * (1.0 if absi(lb - la) == 1 else 0.5)
-		var s := sec_of(plan.lines[la][ja].x)
+		if not _join[n][3]: c += 20.0      # the wide ones are easier going
+		var s := sec_of(plan.ways[la][ja].x)
 		if held[s] > la and not fwd: c += 60.0
 		if c < best: best = c; bn = n
 	var ja: int = _join[bn][1 if fwd else 2]; var jb: int = _join[bn][2 if fwd else 1]
-	var out := _part(plan.lines[la], a, ja); var k := plan.links[bn].duplicate(); if not fwd: k.reverse()
+	var out := _part(plan.ways[la], a, ja); var k := plan.links[bn].duplicate(); if not fwd: k.reverse()
 	out.append_array(k); out.append_array(route(la + 1 if fwd else la - 1, jb, lb, b)); return out
 
 func send(i: int, o: int, reason: int, delay := 0.0) -> void:
@@ -210,12 +215,17 @@ func send(i: int, o: int, reason: int, delay := 0.0) -> void:
 ## Through the trenches to a point on a line, then to the spot itself.
 func _walk_to(i: int, line: int, idx: int, end: Vector2, reason: int, delay := 0.0) -> void:
 	var here := Vector2(pos[i].x, pos[i].z); var la := LAST; var a := 0; var bd := 1e9
-	for l in LINES: var h := nearest(l, here); var d := plan.lines[l][h].distance_to(here); if d < bd: bd = d; la = l; a = h
-	way[i] = route(la, a, line, idx); way[i].append(end); walked[i] = 0.0; state[i] = GO; why[i] = reason; wait[i] = delay
+	for l in plan.ways.size(): var h := nearest(l, here); var d := plan.ways[l][h].distance_to(here); if d < bd: bd = d; la = l; a = h
+	var out := plan.bay_at(here); var into := plan.bay_at(end); way[i] = PackedVector2Array()
+	if out and out == into: way[i].append(end); walked[i] = 0.0; state[i] = GO; why[i] = reason; wait[i] = delay; return
+	if out: way[i] = out.path.duplicate(); way[i].reverse(); la = out.line; a = out.idx      # out through the passage
+	if into: line = into.line; idx = into.idx
+	way[i].append_array(route(la, a, line, idx)); if into: way[i].append_array(into.path)
+	way[i].append(end); walked[i] = 0.0; state[i] = GO; why[i] = reason; wait[i] = delay
 
 ## To somewhere behind the lines: through the trench just in front of it.
 func _walk_back(i: int, end: Vector3, reason: int, delay := 0.0) -> void:
-	var e := Vector2(end.x, end.z); var l := LAST
+	var e := Vector2(end.x, end.z); var l := LINES
 	while l > 0 and plan.z_at(l, clampf(e.x, -439.0, 439.0)) > e.y: l -= 1
 	_walk_to(i, l, nearest(l, e), e, reason, delay)
 
@@ -444,7 +454,7 @@ func _hands() -> void:
 			h.stage = 0
 			if h.bearer and h.full: _gone(h.target); did["carried back"] += 1; h.full = false; h.target = -1
 		if h.hauler:
-			if stock[h.dump] < STOCK - 1.0 and _forward_ok(h.dump): h.stage = 1; h.full = true; var p := plan.dumps[h.dump + 4]; _walk_back(i, p + Vector3(rng.randf_range(-3, 3), 0, 2.5), JOB, rng.randf() * 3.0)
+			if stock[h.dump] < STOCK - 1.0 and _forward_ok(h.dump): h.stage = 1; h.full = true; var p := plan.dumps[h.dump + 4]; _walk_back(i, _spot(p, 2.0, 3.0), JOB, rng.randf() * 3.0)
 		elif h.bearer:
 			var best := -1; var bd := 1e9
 			for m: int in hurt:
@@ -484,7 +494,7 @@ func _hurt() -> void:
 		elif state[i] == POST and team[i] >= 0 and hp[i] < LIMP and clock - bitten[i] > 3.0: _leave_team(i); free_(i); did["walked back"] += 1; _limp(i)
 
 func _limp(i: int) -> void:
-	var d := clampi(int((pos[i].x + Defence.HALF) / 110.0), 0, 7); _walk_back(i, plan.aid[d + 4 if _forward_ok(d) else d / 2] + Vector3(rng.randf_range(-6, 6), 0, rng.randf_range(2, 6)), HURT)
+	var d := clampi(int((pos[i].x + Defence.HALF) / 110.0), 0, 7); _walk_back(i, _spot(plan.aid[d + 4 if _forward_ok(d) else d / 2], 2.0, 6.0), HURT)
 
 ## The next man for a squad: whoever has been patched up first, then the camp.
 func _spare() -> int:
