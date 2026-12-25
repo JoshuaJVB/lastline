@@ -226,7 +226,7 @@ void main(){
 		}
 		float wob=sin(pc.time*(0.5+g.m.x)+g.m.x*90.0)*0.25; if(!strike) dir=normalize(dir+vec2(-dir.y,dir.x)*wob+vec2(0,1e-5));
 		float ahead=dens(p+dir*2.5), sp=pace*(6.0+2.0*g.m.x)*clamp(1.35-ahead/26.0,0.12,1.0);
-		if(!strike) sp*=min(in_trench(p)?0.45:1.0,p.y>line(p.x,4)-45.0?hindered(p,here):1.0);      // climbing through a trench, or wire
+		if(!strike) sp*=min(in_trench(p)?0.45:1.0,p.y>line(p.x,2)-45.0?hindered(p,here):1.0);      // climbing through a trench, or wire
 		vec2 want=dir*sp-grad*press*smoothstep(room,room+3.0,here);
 		float wl=length(want); if(wl>8.5) want*=8.5/wl;
 		g.v.xz=mix(g.v.xz,want,1.0-exp(-6.0*dt)); vec2 np=p+g.v.xz*dt;
@@ -246,7 +246,7 @@ void main(){
 		g.v.w+=dt; float gy=height(g.p.xz);
 		if(g.p.w==2.0){ g.v.y-=18.0*dt; g.p.xyz+=g.v.xyz*dt; if(g.p.y<gy+0.15&&g.v.y<0.0){ g.p.y=gy+0.15; g.p.w=3.0; g.v.w=0.0; } }
 		float ang=g.p.w==2.0?g.v.w*(4.0+6.0*g.m.x):2.6+g.m.x; vec3 o=g.p.xyz;
-		if(g.p.w==3.0){ float life=60.0+20.0*g.m.x; o.y-=smoothstep(life-4.0,life,g.v.w)*1.2*sc; if(g.v.w>life){ g.p.w=0.0; a[i]=g; hide(i); return; } }   // the dead lie long: where they lie tells the story
+		if(g.p.w==3.0){ float life=35.0+15.0*g.m.x; o.y-=smoothstep(life-4.0,life,g.v.w)*1.2*sc; if(g.v.w>life){ g.p.w=0.0; a[i]=g; hide(i); return; } }   // the dead lie long: where they lie tells the story
 		put(i,o,roty(g.m.z+g.m.x*3.0)*rotx(ang)*mat3(sc,0,0,0,sc,0,0,0,sc),vec4(g.m.w,g.m.x,0.0,1.0));
 	}
 	a[i]=g;

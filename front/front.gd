@@ -53,13 +53,14 @@ func _cube(s: Vector3) -> BoxMesh: var b := BoxMesh.new(); b.size = s; return b
 func _build() -> void:
 	var masts: Array[Transform3D] = []; var men: Array[Transform3D] = []; var bags: Array[Transform3D] = []; var posts: Array[Transform3D] = []; var strands: Array[Transform3D] = []; var tubes: Array[Transform3D] = []; var crates: Array[Transform3D] = []; var cut: Array[Transform3D] = []
 	for g in plan.guns:
+		if g.fort >= 0: continue
 		var gp := Vector3(g.pos.x, g.pos.y, g.pos.z)
 		for a: float in [-1.0, -0.5, 0.5, 1.0]:
 			var bb := Basis(Vector3.UP, -g.yaw - a); bags.append(Transform3D(bb, Vector3(gp.x, gp.y - 0.55, gp.z) + bb * Vector3(0, 0, -2.3)))
 	for d in plan.dams: if int(d.x) % 2 == 0: bags.append(Transform3D(Basis(), plan.at(d + Vector2(0, -2.2), 0.2)))
 	for f in plan.forts:             # a mast, and sandbags along the edge between the guns
 		masts.append(Transform3D(Basis(), plan.at(f.c, 4.5)))
-		for a in Defence.FORT_GUNS * 3: if a % 3: var y := a * TAU / Defence.FORT_GUNS / 3.0; bags.append(Transform3D(Basis(Vector3.UP, -y), plan.at(f.c + Vector2(sin(y), -cos(y)) * 6.2, 0.4)))
+		for a in Defence.PITS * 2: var y := a * TAU / Defence.PITS / 2.0; bags.append(Transform3D(Basis(Vector3.UP, -y).scaled_local(Vector3(1.35, 1, 1)), plan.at(f.c + Vector2(sin(y), -cos(y)) * 6.2, 0.45 if a % 2 else 0.05)))      # low where a gun can stand
 	for m in plan.mortars:
 		for a: float in [-1.3, 1.3]: tubes.append(Transform3D(Basis(Vector3.RIGHT, -0.5), plan.at(Vector2(m.x + a, m.z), 0.7))); men.append(Transform3D(Basis(Vector3.UP, a), plan.at(Vector2(m.x + a, m.z + 1.2))))
 		for a in 4: crates.append(Transform3D(Basis(Vector3.UP, a), plan.at(Vector2(m.x + a - 1.5, m.z + 5.5), 0.3)))

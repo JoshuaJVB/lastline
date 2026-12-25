@@ -1,7 +1,7 @@
 class_name Battle extends Node3D
 ## The swarm against the Guard on the new ground. Nobody commands it. Numbers are ours.
 
-var inflow := 2050.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
+var inflow := 2900.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
 const LEADERS := 4
 const RANGE := 105.0
 const HP := 260.0
@@ -118,6 +118,9 @@ func _draw_men() -> void:
 		if men.state[i] == Garrison.NONE or men.state[i] == Garrison.CARRIED: _men.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -80, 0))); continue
 		_men.set_instance_transform(i, Transform3D(Basis(Vector3.UP, men.yaw[i]), men.pos[i])); _men.set_instance_custom_data(i, Color(fposmod(i * 0.618, 1.0), float(men.state[i] == Garrison.GO and men.wait[i] <= 0.0), 0, 0))
 	for g in _guns.size(): _guns[g].rotation = Vector3(0, -men.gun_yaw[g], 0) if men.crewed[g] else Vector3(-0.5, -men.gun_yaw[g], 0.25)
+	for f in plan.forts: for g in f.guns:          # these can be somewhere else, or on a man's shoulder
+		if men.carry[g] <= 0.0: _guns[g].position = plan.guns[g].pos; continue
+		for o: int in men.fposts[plan.guns[g].fort]: if men.posts[o].gun == g: _guns[g].position = men.posts[o].at + Vector3(0, 1.55, 0); if men.posts[o].man >= 0: _guns[g].rotation = Vector3(0.1, men.yaw[men.posts[o].man], 0)
 	for b in _bars.size():
 		_bars[b].visible = b < men.blocks.size()
 		if _bars[b].visible: var k: Array = men.blocks[b]; var ln := plan.lines[k[0]]; var h := men.nearest(k[0], Vector2(k[1], plan.z_at(k[0], k[1]))); _bars[b].position = plan.at(ln[h], 0.7)
@@ -126,9 +129,12 @@ func corpse(p: Vector3) -> void:
 	var s := rng.randf(); _dead.set_instance_transform(_di, Transform3D(Basis(Vector3.UP, s * TAU) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(p.x, land.ground(p.x, p.z) + 0.25, p.z))); _dead.set_instance_custom_data(_di, Color(s, 0, 0, 1)); _di = (_di + 1) % 1200
 
 func tell(what: String, k: int, l: int) -> void:
+	if l < 0: _say("Strongpoint %d " % (k + 1) + {"cut off": "is cut off", "reached": "can be reached again", "lost": "has fallen", "manned": "is manned again"}[what]); return
 	var line: String = ["front", "second", "third", "fourth", "last"][l] + " line"; var s := "Sector %d " % (k + 1)
 	if l == Garrison.LAST: line = "strongpoint %d" % (Garrison.fort_of(k) + 1) + (" has fallen" if what == "broken" else "")
-	news.append("%d:%02d  " % [int(clock) / 60, int(clock) % 60] + s + {"back": "falls back to the %s", "forward": "goes forward to retake the %s", "taken": "has retaken the %s", "failed": "fails to retake the %s", "broken": "is gone: %s"}[what] % line)
+	_say(s + {"back": "falls back to the %s", "forward": "goes forward to retake the %s", "taken": "has retaken the %s", "failed": "fails to retake the %s", "broken": "is gone: %s"}[what] % line)
+func _say(s: String) -> void:
+	news.append("%d:%02d  " % [int(clock) / 60, int(clock) % 60] + s)
 	if news.size() > 6: news.pop_front()
 
 func fire(o: Vector3, d: Vector3, far: float, punch: float) -> void:
@@ -159,6 +165,7 @@ func _explode(p: Vector3, r: float, heavy: bool) -> void:
 func _safe(x: float, z: float) -> bool:      # no shells on a trench our men are in, or are on their way to
 	var k := Garrison.sec_of(x); var h := men.held[k]
 	if men.push[k] >= 0.0: h -= 1
+	for n in plan.forts.size(): if men.gone[n] == 0 and Vector2(x, z).distance_to(plan.forts[n].c) < 28.0: return false
 	return z < plan.z_at(mini(h, Garrison.LAST), clampf(x, -439, 439)) - (14.0 if h < Garrison.LAST else 32.0)
 
 func _mortars(dt: float) -> void:
@@ -243,11 +250,11 @@ func _aim(w: Dictionary, waiting: int) -> Vector4:
 	var n := Garrison.fort_of(k); var f := plan.forts[n]
 	if waiting > STORM * men.men_of(Garrison.LAST, k).size(): return Vector4(f.c.x, f.c.y, 1, 0)
 	var best := Vector4(); var least := 1e9
-	for g: int in [n - 1, n]:
-		if g < 0 or g > plan.forts.size() - 2: continue
-		var a := plan.forts[g].c; var b := plan.forts[g + 1].c; var x := (a.x + b.x) * 0.5; var fire_ := 0.0
+	for g: int in [n - 2, n]:
+		if g < 0 or g > plan.forts.size() - 3: continue
+		var a := plan.forts[g].c; var b := plan.forts[g + 2].c; var x := (a.x + b.x) * 0.5; var fire_ := 0.0
 		for j in range(-6, 5): for i in range(-2, 3): fire_ += _bits(horde.vis[land.cell_of(Vector2(x + i * 6.0, plan.z_at(Garrison.LAST, x) + j * 8.0)).y * Field.GW + land.cell_of(Vector2(x + i * 6.0, 0)).x] & 127)
-		fire_ += absf(x - w.pos.x) * 0.3; if fire_ < least: least = fire_; best = Vector4(x, 0, 2, maxf((b.x - a.x) * 0.5 - 34.0, 8.0))
+		fire_ += absf(x - w.pos.x) * 0.3; if fire_ < least: least = fire_; best = Vector4(x, 0, 2, clampf((b.x - a.x) * 0.5 - 34.0, 8.0, 40.0))
 	return best
 
 func _bits(m: int) -> int:
