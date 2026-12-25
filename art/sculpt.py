@@ -120,11 +120,47 @@ def mesh_of(shapes, tris, vox, keep=False):
     m = ob.modifiers.new('d', 'DECIMATE'); m.ratio = min(1.0, tris / max(len(me.polygons), 1)); dg = bpy.context.evaluated_depsgraph_get(); out = bpy.data.meshes.new_from_object(ob.evaluated_get(dg)); bpy.data.objects.remove(ob)
     return out
 
+def _me(v, f):
+    me = bpy.data.meshes.new('p'); me.from_pydata([tuple(map(float, x)) for x in v], [], f); bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(me); bm.free(); return me
+def plain(shapes):
+    """Hard things: every shape as its own few flat triangles, nothing reduced; the bake puts the rounded edges, bolts and joints on them."""
+    V, Q = [], []
+    def add(v, f): o = len(V); V.extend(v); Q.extend([tuple(i + o for i in q) for q in f])
+    for s in shapes:
+        if s.cut or getattr(s, 'baked', False): continue
+        if isinstance(s, Box) and getattr(s, 'soft', False):      # a sack: narrower at both ends
+            r = [[s.c + s.R @ (s.h * C(u, y * w, z * w)) for y, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for u, w in ((-1, .55), (-.62, .93), (.62, .93), (1, .55))]
+            add([x for q in r for x in q], [(4 * i + j, 4 * i + (j + 1) % 4, 4 * i + 4 + (j + 1) % 4, 4 * i + 4 + j) for i in range(3) for j in range(4)] + [(3, 2, 1, 0), (12, 13, 14, 15)])
+        elif isinstance(s, Box):
+            for ax in range(3):
+                for sg in (-1, 1):
+                    q = []
+                    for u, w in ((-1, -1), (1, -1), (1, 1), (-1, 1)): e = [0, 0, 0]; e[ax] = sg; e[(ax + 1) % 3] = u; e[(ax + 2) % 3] = w; t = 1 - s.taper * (e[1] * .5 + .5); q.append(s.c + s.R @ (s.h * C(e[0] * t, e[1], e[2] * t)))
+                    add(q, [(0, 1, 2, 3) if sg > 0 else (3, 2, 1, 0)])
+        elif isinstance(s, Tube):
+            m = s.r.max(); n = s.sides or (4 if m < .022 else 6 if m < .06 else 8 if m < .11 else 10 if m < .3 else 16); k = s.rings or s.given; at = np.round(np.linspace(0, len(s.p) - 1, k)).astype(int); P = s.p[at]; T = np.gradient(P, axis=0); rows = []
+            closed = np.linalg.norm(P[0] - P[-1]) < 1e-3
+            if closed: T[0] = T[-1] = P[1] - P[-2]
+            for i in range(k):
+                t = T[i] / np.linalg.norm(T[i]); X = s.side - (t @ s.side) * t; X = X / max(np.linalg.norm(X), 1e-6); Y = np.cross(t, X) * s.f; rows.append([P[i] + X * s.r[at[i], 0] * math.cos(a) + Y * s.r[at[i], 1] * math.sin(a) for a in (np.arange(n) + .5) * 2 * math.pi / n])
+            w = lambda q: q if s.f > 0 else q[::-1]
+            add([x for r in rows for x in r], [w((n * i + j, n * i + (j + 1) % n, n * i + n + (j + 1) % n, n * i + n + j)) for i in range(k - 1) for j in range(n)])
+            if not closed and m > .013: add(rows[0], [w(tuple(range(n))[::-1])]); add(rows[-1], [w(tuple(range(n)))])
+    return _me(V, Q)
+def sheet(profile, x0, x1, nx, ny, reach=.30):
+    """One closed skin laid over the shapes from the side of the profile (y, z from bottom to top), like a cloth."""
+    def make(shapes):
+        q = np.array(profile, F); L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]); u = np.linspace(0, L[-1], ny + 1); y, z = np.interp(u, L, q[:, 0]), np.interp(u, L, q[:, 1]); d = np.stack([np.gradient(y), np.gradient(z)], 1); d /= np.linalg.norm(d, axis=1, keepdims=True)
+        P = np.array([(x, y[j], z[j]) for j in range(ny + 1) for x in np.linspace(x0, x1, nx + 1)], F); N = np.array([(0, -d[j, 1], d[j, 0]) for j in range(ny + 1) for _ in range(nx + 1)], F); X = P + N * reach; go = np.zeros(len(P), F)
+        for _ in range(60): e = np.clip(field(shapes, X) * .8, -.02, .05); X = X - N * e[:, None]; go += e
+        bad = (go > reach * 2) | (np.abs(field(shapes, X)) > .02); X[bad] = P[bad]; w = nx + 1
+        return _me(X, [(j * w + i, j * w + i + 1, j * w + w + i + 1, j * w + w + i) for j in range(ny) for i in range(nx)])
+    return make
 def build(parts, scale=1.0, vox=0.012):
     """parts: [name, shapes, part id, along (number or function of P), triangles, mirrored?, mirrored part id, texture share] -> one object with uvs"""
     obs = []
     for k, p in enumerate(parts):
-        me = mesh_of(p['shapes'], max(int(p['tris'] * scale), 4), p.get('vox', vox), p.get('keep', False)); ob = bpy.data.objects.new(p['name'], me); bpy.context.scene.collection.objects.link(ob); a = me.attributes.new('part', 'INT', 'FACE'); a.data.foreach_set('value', [k] * len(me.polygons)); obs.append(ob)
+        me = p['make'](p['shapes']) if 'make' in p else mesh_of(p['shapes'], max(int(p['tris'] * scale), 4), p.get('vox', vox), p.get('keep', False)); ob = bpy.data.objects.new(p['name'], me); bpy.context.scene.collection.objects.link(ob); a = me.attributes.new('part', 'INT', 'FACE'); a.data.foreach_set('value', [k] * len(me.polygons)); obs.append(ob)
     for o in bpy.context.selected_objects: o.select_set(False)
     for o in obs: o.select_set(True)
     bpy.context.view_layer.objects.active = obs[0]; bpy.ops.object.join(); ob = obs[0]; me = ob.data

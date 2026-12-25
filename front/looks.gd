@@ -12,6 +12,9 @@ var _t := 0.0
 const M := Garrison.MAX
 const GUARD := "krieg"     # the men: krieg or cadian (front/art.gd); --guard=plain shows the old ones
 const BUG := "hive"
+const WORKS := ""
+var works: Works
+var _blocks: Array[MultiMesh] = []       # plain boxes the works take the place of
 var crowd: Crowd
 var _worn: Array[MultiMeshInstance3D] = []
 var _guard := ""
@@ -38,6 +41,8 @@ func setup(battle: Battle) -> void:
 	for i in M: _data[i * 4] = fposmod(i * 0.618, 1.0)
 	_tex = ImageTexture.create_from_image(_img(_data)); _htex = ImageTexture.create_from_image(_img(_hdata)); _t = b.clock
 	_wear(b._men, _tex); _wear(b._bear, _htex); if _guard != "": _nests = b.men.posts.filter(func(p) -> bool: return p.gun >= 0); _posts(); _crews(fr)
+	var w: String = fr.arg("works", WORKS)      # style of trench, machine gun, mortar, field gun, as in "abab"
+	if w.length() == 4: works = Works.new(); b.add_child(works); works.setup(b, w[0], w[1], w[2], w[3]); for m in _blocks: m.visible_instance_count = 0
 
 func _dress(guard: String, bug: String) -> void:
 	if guard != "" and guard != "plain":
@@ -90,7 +95,7 @@ func _posts() -> void:
 			var d := Vector2(v.x - u.x, v.z - u.z); if d.length() > 3.4 or absf(u.y - v.y) > 0.6: continue
 			var c := (u + v) * 0.5; var top := minf(u.y, v.y) - 0.02; var g := land.ground(c.x, c.z)
 			if top - g > 0.12: steps.append(Transform3D(Basis(Vector3.UP, -d.angle()) * Basis.from_scale(Vector3(d.length(), top - g + 0.3, 0.9)), Vector3(c.x, (top + g - 0.3) * 0.5, c.z)))
-	_boxes(Vector3(1.0, 1.0, 1.0), Color(0.150, 0.105, 0.068), steps); _boxes(Vector3(0.13, 1.0, 0.13), Color(0.05, 0.05, 0.055), mounts)
+	_blocks = [_boxes(Vector3(1.0, 1.0, 1.0), Color(0.150, 0.105, 0.068), steps), _boxes(Vector3(0.13, 1.0, 0.13), Color(0.05, 0.05, 0.055), mounts)]
 	var iron := StandardMaterial3D.new(); iron.albedo_color = Color(0.07, 0.07, 0.075); iron.roughness = 0.5
 	for n in b._guns: for s: float in [-0.09, 0.09]: var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = Vector3(0.035, 0.16, 0.035); mi.mesh = x; mi.material_override = iron; mi.position = Vector3(s, -0.05, 0.84); n.add_child(mi); var arm := MeshInstance3D.new(); var y := BoxMesh.new(); y.size = Vector3(0.03, 0.03, 0.14); arm.mesh = y; arm.material_override = iron; arm.position = Vector3(s, 0.03, 0.78); n.add_child(arm)
 
@@ -101,6 +106,7 @@ func _crews(fr: Front) -> void:
 	if _crew == null: push_warning("looks: no gun crews found"); return
 	var tubes: MultiMesh
 	for c in fr.get_children(): if c is MultiMeshInstance3D and c.multimesh.mesh is BoxMesh and (c.multimesh.mesh as BoxMesh).size.is_equal_approx(Vector3(0.3, 0.3, 1.9)): tubes = c.multimesh
+	if tubes: _blocks.append(tubes)
 	var i := 0; var land := b.land; var rot := func(n_: int, p: Vector2, yaw: float) -> void: _crew.set_instance_transform(n_, Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, land.ground(p.x, p.y), p.y)))
 	for m in plan.mortars:
 		for a: float in [-1.3, 1.3]:

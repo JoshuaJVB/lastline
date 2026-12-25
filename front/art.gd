@@ -28,3 +28,9 @@ static func dress(n: String, m: ShaderMaterial, bug: bool) -> void:
 	if not _skins.has(n): _skins[n] = [_tex(n + "_c"), _tex(n + "_n")]
 	m.set_shader_parameter("skin", _skins[n][0]); m.set_shader_parameter("dirs", _skins[n][1])
 	if bug: m.set_shader_parameter("rig", PackedVector2Array(RIG.rig)); for k in ["reach", "shoulder", "neck", "lift"]: m.set_shader_parameter(k, RIG[k])
+
+## Trench pieces, guns and stores (art/works.py).
+static func prop(n: String, mud := 0.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/prop.gdshader"); m.set_shader_parameter("mud", mud)
+	if not _skins.has(n): _skins[n] = [_tex(n + "_c"), _tex(n + "_n")]
+	m.set_shader_parameter("skin", _skins[n][0]); m.set_shader_parameter("dirs", _skins[n][1]); return m
