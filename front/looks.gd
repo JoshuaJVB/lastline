@@ -18,12 +18,23 @@ var _guard := ""
 var _far := false
 const HIGH := 45.0           # m the camera is above the ground: from there on the men have fewer triangles
 var _cool := PackedFloat32Array()
+var _low := PackedFloat32Array()         # per man: how far he is down on one knee
+var _knee := PackedFloat32Array()        # s he still stays down
+var _ammo := PackedFloat32Array()
+var _crew: MultiMesh                     # the men at the mortars and field guns: they never move, so they get their work from here
+var _cdata := PackedFloat32Array()
+var _ctex: ImageTexture
+var _shells: MultiMesh
+var _clow := PackedFloat32Array()
+var _nests := []                         # the posts with a machine gun
+var _turn := 0; var _owed := 0.0
+const GRIP := Vector3(0.0, -1.19, 1.32)      # gunner's feet from the middle of his gun, in the gun's frame: puts his hands on the grips
 
 func setup(battle: Battle) -> void:
-	b = battle; var fr := b.get_parent() as Front; _dress(fr.arg("guard", GUARD), fr.arg("bug", BUG)); _was = b.men.pos.duplicate(); _data.resize(M * 4); _cool = b.men.cool.duplicate(); _hdata.resize(maxi(b.men.hands.size() * 2, 1) * 4)
+	b = battle; var fr := b.get_parent() as Front; _low.resize(M); _knee.resize(M); _ammo = b.men.ammo.duplicate(); _dress(fr.arg("guard", GUARD), fr.arg("bug", BUG)); _was = b.men.pos.duplicate(); _data.resize(M * 4); _cool = b.men.cool.duplicate(); _hdata.resize(maxi(b.men.hands.size() * 2, 1) * 4)
 	for i in M: _data[i * 4] = fposmod(i * 0.618, 1.0)
 	_tex = ImageTexture.create_from_image(_img(_data)); _htex = ImageTexture.create_from_image(_img(_hdata)); _t = b.clock
-	_wear(b._men, _tex); _wear(b._bear, _htex)
+	_wear(b._men, _tex); _wear(b._bear, _htex); if _guard != "": _nests = b.men.posts.filter(func(p) -> bool: return p.gun >= 0); _posts(); _crews(fr)
 
 func _dress(guard: String, bug: String) -> void:
 	if guard != "":
@@ -54,18 +65,95 @@ func _step() -> void:
 	_far = far; var n := "guard_%s_%s" % [_guard, "far" if far else "near"]
 	for w in _worn: w.multimesh.mesh = Art.mesh(n); Art.dress(n, w.material_override, false)
 
+func _boxes(size: Vector3, col: Color, xf: Array) -> MultiMesh:
+	var mm := b._boxes(size, col, xf.size()); for i in xf.size(): mm.set_instance_transform(i, xf[i])
+	return mm
+
+## What they stand on: the posts are 0.75 m above the trench floor. And a mount and grips for the machine guns.
+func _posts() -> void:
+	var land := b.land; var steps := []; var mounts := []
+	for p in b.men.posts:
+		if p.gun >= 0:
+			var e := b.plan.guns[p.gun]; var y := Basis(Vector3.UP, -e.yaw); var q: Vector3 = e.pos + y * Vector3(0, 0, 1.15); q.y = maxf(e.pos.y + GRIP.y, land.ground(q.x, q.z)); var g := land.ground(q.x, q.z)
+			if q.y - g > 0.12: steps.append(Transform3D(y * Basis.from_scale(Vector3(3.0, q.y - g + 0.3, 1.7)), Vector3(q.x, (q.y + g - 0.3) * 0.5, q.z)))
+			var f := land.ground(e.pos.x, e.pos.z); mounts.append(Transform3D(y * Basis.from_scale(Vector3(1, e.pos.y - f, 1)), Vector3(e.pos.x, (e.pos.y + f) * 0.5, e.pos.z)))
+		else: var g := land.ground(p.at.x, p.at.z); if p.at.y - g > 0.12: steps.append(Transform3D(Basis(Vector3.UP, p.out) * Basis.from_scale(Vector3(1.3, p.at.y - g + 0.3, 0.95)), Vector3(p.at.x, (p.at.y + g - 0.3) * 0.5, p.at.z)))
+	# one step along the wall from man to man, not a block for each
+	var row := b.men.posts.filter(func(p) -> bool: return p.gun < 0 and p.at.y - land.ground(p.at.x, p.at.z) > 0.12); row.sort_custom(func(p, q) -> bool: return p.at.x < q.at.x)
+	for i in row.size():
+		for j in range(i + 1, row.size()):
+			var u: Vector3 = row[i].at; var v: Vector3 = row[j].at; if v.x - u.x > 3.4: break
+			var d := Vector2(v.x - u.x, v.z - u.z); if d.length() > 3.4 or absf(u.y - v.y) > 0.6: continue
+			var c := (u + v) * 0.5; var top := minf(u.y, v.y) - 0.02; var g := land.ground(c.x, c.z)
+			if top - g > 0.12: steps.append(Transform3D(Basis(Vector3.UP, -d.angle()) * Basis.from_scale(Vector3(d.length(), top - g + 0.3, 0.9)), Vector3(c.x, (top + g - 0.3) * 0.5, c.z)))
+	_boxes(Vector3(1.0, 1.0, 1.0), Color(0.150, 0.105, 0.068), steps); _boxes(Vector3(0.13, 1.0, 0.13), Color(0.05, 0.05, 0.055), mounts)
+	var iron := StandardMaterial3D.new(); iron.albedo_color = Color(0.07, 0.07, 0.075); iron.roughness = 0.5
+	for n in b._guns: for s: float in [-0.09, 0.09]: var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = Vector3(0.035, 0.16, 0.035); mi.mesh = x; mi.material_override = iron; mi.position = Vector3(s, -0.05, 0.84); n.add_child(mi); var arm := MeshInstance3D.new(); var y := BoxMesh.new(); y.size = Vector3(0.03, 0.03, 0.14); arm.mesh = y; arm.material_override = iron; arm.position = Vector3(s, 0.03, 0.78); n.add_child(arm)
+
+## Two men to a mortar, three to a field gun, beside their piece instead of anywhere near it.
+func _crews(fr: Front) -> void:
+	var plan := b.plan; var n := plan.mortars.size() * 2 + plan.artillery.size() * 3
+	for w in _worn: if w.get_parent() == fr and w.multimesh.instance_count == n: _crew = w.multimesh; _cdata.resize(n * 4); _clow.resize(n); _ctex = ImageTexture.create_from_image(_img(_cdata)); w.material_override.set_shader_parameter("feet", _ctex); w.material_override.set_shader_parameter("has_feet", true)
+	if _crew == null: push_warning("looks: no gun crews found"); return
+	var tubes: MultiMesh
+	for c in fr.get_children(): if c is MultiMeshInstance3D and c.multimesh.mesh is BoxMesh and (c.multimesh.mesh as BoxMesh).size.is_equal_approx(Vector3(0.3, 0.3, 1.9)): tubes = c.multimesh
+	var i := 0; var land := b.land; var rot := func(n_: int, p: Vector2, yaw: float) -> void: _crew.set_instance_transform(n_, Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, land.ground(p.x, p.y), p.y)))
+	for m in plan.mortars:
+		for a: float in [-1.3, 1.3]:
+			var s := signf(a); rot.call(i, Vector2(m.x + a + 0.60 * s, m.z - 0.42), s * PI * 0.5)
+			if tubes: tubes.set_instance_transform(i, Transform3D(Basis(Vector3.RIGHT, 1.05) * Basis.from_scale(Vector3(0.75, 0.75, 1)), Vector3(m.x + a, land.ground(m.x + a, m.z) + 0.60, m.z)))      # muzzle up and to the enemy
+			i += 1
+	for m in plan.artillery: for a: Array in [[-0.62, 1.35, 0.0], [1.75, 1.5, 0.9], [0.60, 1.75, 0.75]]: rot.call(i, Vector2(m.x + a[0], m.z + a[1]), a[2]); i += 1
+	var away := []; away.resize(n); away.fill(Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, -80, 0))); _shells = _boxes(Vector3(0.10, 0.34, 0.10), Color(0.20, 0.17, 0.08), away)
+
+func _serve(dt: float) -> void:
+	_turn += 1; _owed += dt; if _crew == null or _turn % (6 if _far else 2): return      # slow work: every second picture is plenty
+	dt = _owed; _owed = 0.0; var next := {}; for e in b._cues: next[e[1]] = true
+	var k := 1.0 - exp(-7.0 * dt); var nm := b.plan.mortars.size() * 2
+	for i in _crew.instance_count:
+		var job := 6.0; var want := 0.0; var down := 0.35; var has := true
+		if i < nm:      # picks one up, holds it over the muzzle, lets go, covers his ears
+			var c: float = b._tubes[i / 2].cool
+			if c < 0.45: want = 2.0; down = 0.55; has = false
+			elif c < 1.6: want = 1.0; down = 0.0
+			elif c > b.TUBE_EVERY - 1.0: want = 2.0; down = 0.5; has = false
+		else:
+			var q := i - nm; var r := q % 3; var gun := q / 3; var c: float = b._bats[mini(gun / 4, b._bats.size() - 1)].cool; var shot: bool = b._field[gun].position.z > 0.15; var soon := shot or c < 0.6
+			soon = soon or next.has(gun)
+			job = [8.0, 7.0, 7.0][r]; down = [1.0, 0.45, 0.25][r]; has = r > 0
+			if soon: want = 2.0; down = maxf(down, 0.6); has = false
+			elif r == 2 and c < 2.6: want = 1.0; down = 0.1; has = c > 1.4
+		var j := i * 4; _cdata[j + 1] += (want - _cdata[j + 1]) * k; _clow[i] += (down - _clow[i]) * k; _cdata[j + 2] = floorf(_clow[i] * 40.0) * 4.0; _cdata[j + 3] = job
+		var x := _crew.get_instance_transform(i); var p := clampf(_cdata[j + 1], 0.0, 1.0); var hi := Vector3(0, 1.50, -0.50) if job == 6.0 else Vector3(0, 1.12, -0.55); var at := Vector3(0, 0.86, -0.38).lerp(hi, p) - Vector3(0, 0.02 + 0.36 * _clow[i], 0.02)
+		_shells.set_instance_transform(i, x * Transform3D(Basis(Vector3.RIGHT, 0.0 if job == 6.0 else 1.2), at) if has else Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, -80, 0)))
+	_ctex.update(_img(_cdata))
+
+## The gunner is drawn behind his gun and turns with it; to the battle he stands where he always did.
+func _gunners() -> void:
+	var men := b.men; if _guard == "": return
+	for p in _nests:
+		if p.man < 0 or men.state[p.man] != Garrison.POST: continue
+		var y := Basis(Vector3.UP, -men.gun_yaw[p.gun]); var q: Vector3 = b.plan.guns[p.gun].pos + y * GRIP; var want := q.y; q.y = clampf(b.land.ground(q.x, q.z), want, want + 0.36); _low[p.man] = (q.y - want) / 0.36; b._men.set_instance_transform(p.man, Transform3D(y, q))
+
 func _process(_d: float) -> void:            # a child of the battle: runs after its step
-	_step(); var dt := b.clock - _t; if dt <= 0.0: return
+	_step(); _gunners(); var dt := b.clock - _t; if dt <= 0.0: return
 	_t = b.clock; var men := b.men; var k := 1.0 - exp(-10.0 * dt); var pos := men.pos; var st := men.state
 	var cool := men.cool; var post := men.post; var posts := men.posts; var why := men.why; var calm := exp(-9.0 * dt); var lower := dt / 5.0
 	for i in M:
 		if st[i] == Garrison.NONE or st[i] == Garrison.DOWN: continue
-		var j := i * 4; var v := _data[j + 1]; var kick := fposmod(_data[j + 3], 1.0) * calm; var up := _data[j + 2]; var job := 0.0      # up: 1 and more = just fired, sinks for 5 s
+		var j := i * 4; var v := _data[j + 1]; var kick := fposmod(_data[j + 3], 1.0) * calm; var up := fposmod(_data[j + 2], 4.0); var job := 0.0      # up: 1 and more = just fired, sinks for 5 s
 		if cool[i] > _cool[i] + 0.3: kick = 0.49; up = 2.0
 		elif up > 0.0: up = maxf(up - lower, 0.0)
 		_cool[i] = cool[i]
+		# nothing to shoot at for a while after a fight: down on one knee, a new magazine, up again. A shot brings him up at once
+		if up > 1.5: _knee[i] = 1.9 + fposmod(i * 0.377, 1.0) if up >= 2.0 else _knee[i]
+		var job_ := posts[post[i]].gun if st[i] == Garrison.POST and post[i] >= 0 else -1      # his machine gun, if he has one
+		var sink := up > 0.9 and up < 1.5 + 0.2 * fposmod(i * 0.73, 1.0) and _knee[i] > 0.0 and st[i] == Garrison.POST
+		if sink: _knee[i] -= dt
+		if job_ < 0: _low[i] = move_toward(_low[i], float(sink), dt * (2.2 if sink else 3.5))
 		if st[i] == Garrison.POST and post[i] >= 0 and posts[post[i]].gun >= 0: job = 2.0; up = 1.0
-		_data[j + 2] = up; _data[j + 3] = job + kick
+		if job == 2.0: var g := posts[post[i]].gun; kick = maxf(kick, 0.12 + 0.2 * fposmod(b.clock * 37.0 + i * 0.61, 1.0)) if men.ammo[g] < _ammo[g] else kick; _ammo[g] = men.ammo[g]
+		_data[j + 2] = minf(up, 2.0) + floorf(_low[i] * 40.0) * 4.0; _data[j + 3] = job + kick
 		if st[i] != Garrison.GO and v == 0.0: _was[i] = pos[i]; continue
 		var e := pos[i] - _was[i]; _was[i] = pos[i]; var gone := sqrt(e.x * e.x + e.z * e.z)
 		if gone > 3.0: gone = 0.0              # put somewhere else, not walked
@@ -74,4 +162,4 @@ func _process(_d: float) -> void:            # a child of the battle: runs after
 	for n in men.hands.size():
 		var h := men.hands[n]; var i := maxi(h.man, 0); _hdata[n * 8] = _data[i * 4] + 0.5; _hdata[n * 8 + 1] = _data[i * 4 + 1] if h.bearer else 0.0; _hdata[n * 8 + 3] = 4.0; _hdata[n * 8 + 7] = 3.0
 		if h.man >= 0: _data[i * 4 + 3] = 1.0 if h.bearer else 0.0; _data[i * 4 + 2] = 0.0
-	_tex.update(_img(_data)); _htex.update(_img(_hdata))
+	_serve(dt); _tex.update(_img(_data)); _htex.update(_img(_hdata))

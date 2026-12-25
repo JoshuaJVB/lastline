@@ -24,7 +24,7 @@ func pose(time: float, speed: float, blow: float, dead: float, aim: float, moves
 			if s[3] == "bugs":
 				var sc := 0.9 + 0.35 * seed_; x = x.translated(x.basis.z * run.z) if dead < 0.5 else x * Transform3D(Basis(Vector3.RIGHT, 2.6 + seed_), Vector3(0, 0.15, 0)); x.basis = x.basis * sc; mm.set_instance_transform(i, x); mm.set_instance_custom_data(i, Color(time * speed * 1.9 / sc + seed_ * 6.28, seed_, blow, dead))
 			else:
-				x = x.translated(-x.basis.z * run.z); mm.set_instance_transform(i, x if dead < 0.5 else x * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.25, 0))); mm.set_instance_custom_data(i, Color(seed_, 0, 0, dead)); feet.append_array([seed_ + time * speed / (1.0 + 0.32 * speed), speed, aim, float(arg("job", "0"))])
+				x = x.translated(-x.basis.z * run.z); mm.set_instance_transform(i, x if dead < 0.5 else x * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.25, 0))); mm.set_instance_custom_data(i, Color(seed_, 0, 0, dead)); feet.append_array([seed_ + time * speed / (1.0 + 0.32 * speed), (float(arg("prog", "0")) if float(arg("job", "0")) > 5.0 else speed), aim + 4.0 * floorf(float(arg("low", "0")) * 40.0), float(arg("job", "0"))])
 		if s[3] == "men": s[1].set_shader_parameter("feet", ImageTexture.create_from_image(Image.create_from_data(mm.instance_count, 1, false, Image.FORMAT_RGBAF, feet.to_byte_array()))); s[1].set_shader_parameter("has_feet", true); s[1].set_shader_parameter("t", time)
 func mat(what: String, n: String, step_ := "near") -> ShaderMaterial:
 	var m := ShaderMaterial.new(); if n == "now": m.shader = load("res://shaders/%s.gdshader" % ("xeno" if what == "bugs" else "guard")); m.set_shader_parameter("tint", 0.0); return m
@@ -76,6 +76,6 @@ func _ready() -> void:
 				look(Vector3(0, 1.3, -8.0 if bug else -5.0), Vector3(0, 1.25, 0), 38.0 if bug else 36.0)
 				for k in int(arg("n", "24")): pose(k / 30.0, float(arg("speed", "7" if bug else "3.2")), 0.0, 0.0, 0.0); await snap("%s_run_%02d" % [what, k])
 			_:
-				var d := 8.0 if bug else 5.0; if names.size() == 1: d *= 0.4
+				var d := 8.0 if bug else 5.0; if names.size() == 1: d *= float(arg("near", "0.4"))
 				look(Vector3(0, 1.75, -d), Vector3(0, 1.1, 0), 45.0); pose(0.35, 7.0 if bug and shot != "blow" else 0.0, {"blow": 0.6}.get(shot, 0.0), 1.0 if shot == "dead" else 0.0, 1.0 if shot == "close" else 0.0); await snap("%s_%s" % [what, shot])
 	get_tree().quit()
