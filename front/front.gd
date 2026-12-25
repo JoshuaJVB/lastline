@@ -21,7 +21,7 @@ func arg(n: String, def: String) -> String:
 func _ready() -> void:
 	Main.sky(self, arg("shadows", "1") == "1")
 	ui = CanvasLayer.new(); add_child(ui)
-	info = _label(Control.PRESET_TOP_LEFT, Vector2(16, 12)); help = _label(Control.PRESET_BOTTOM_LEFT, Vector2(16, -88)); info.text = "The Guard is choosing its ground..."
+	info = _label(Control.PRESET_TOP_LEFT, Vector2(16, 12)); help = _label(Control.PRESET_BOTTOM_LEFT, Vector2(16, -112)); info.text = "The Guard is choosing its ground..."
 	cam = FlyCam.new(); cam.ground = func(_x: float, _z: float) -> float: return 0.0
 	cam.trench_z = func(_x: float) -> float: return 0.0
 	add_child(cam); cam.make_current(); cam.set_process(false)
@@ -32,7 +32,7 @@ func _ready() -> void:
 	plan = Defence.new(); plan.plan(land); var t2 := Time.get_ticks_msec(); land.show_ground(); land.show_trees(); _build(); took = Time.get_ticks_msec() - t; print("FRONT times land %d plan %d show %d ms" % [t1 - t, t2 - t1, took - (t2 - t)])
 	cam.ground = land.ground; cam.trench_z = func(x: float) -> float: return plan.z_at(0, x)
 	cam.far_out = 700.0; cam.rear = 880.0; cam.set_tactical(true); overview(); cam._place(1.0); cam.set_process(true); _overlay(); show_view(0); _battle()
-	help.text = "Left click a shell (test tool)   - / + smaller or bigger flood   J where the fighting is worst   V gun cover / mortars / off\nN another land   R again   L the two-trench test   Space pause   T speed   H hide text\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera"
+	help.text = "Left click a shell (test tool)   - / + smaller or bigger flood   J where the fighting is worst   V gun cover / mortars / off\nN another land   R again   L the two-trench test   Space pause   T speed   H hide text\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera\nTop right: men in each sector; the line under them is ammunition, red when short"
 	var tst := arg("test", ""); if tst != "": add_child((load("res://tests/%s.gd" % tst) as GDScript).new())
 
 func overview() -> void: cam.set_tactical(true); cam.focus = Vector3(0, 0, -140); cam.dist = 400.0; cam.turn = 0.0
@@ -71,7 +71,7 @@ func _build() -> void:
 	var roofs: Array[Transform3D] = []; var cloth: Array[Transform3D] = []; var doors: Array[Transform3D] = []
 	for y in plan.bays:
 		var t := (y.b - y.a).normalized(); var turn := Basis(Vector3.UP, -t.angle()); var top := land.ground(y.mid.x, y.mid.y)
-		if y.kind == "ammo": for a in 12: var q := y.mid + t * (a % 6 - 2.5) * 1.25 + y.out * 1.35; heaps.append(Transform3D(turn, Vector3(q.x, top + 0.4 + a / 6 * 0.75, q.y)))
+		if y.kind == "ammo": pass      # its crates come and go: Battle._draw_heaps
 		elif y.kind == "aid": var q := y.mid - t * 2.0; cloth.append(Transform3D(turn * Basis(Vector3.RIGHT, 0.12), Vector3(q.x, top + 2.15, q.y)))
 		else:
 			roofs.append(Transform3D(turn, Vector3(y.mid.x, top + 2.0, y.mid.y)))
@@ -115,13 +115,13 @@ func _overlay() -> void:
 
 var note := ""
 func _battle() -> void:
-	fight = Battle.new(); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
+	fight = Battle.new(); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.belt = float(arg("belt", "0")); fight.idle = arg("idle", "") != ""; fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
 	strip = Strip.new(fight); strip.set_anchors_preset(Control.PRESET_TOP_RIGHT); strip.position += Vector2(-352, 14); ui.add_child(strip)
 	news = _label(Control.PRESET_TOP_RIGHT, Vector2(-392, 122)); news.add_theme_font_size_override("font_size", 14)
 
 func _process(_d: float) -> void:
 	if fight == null: return
-	var m := fight.men; info.text = "%d:%02d%s\nGuardsmen  %d     fallen  %d\nSquads resting  %d     men in camp  %d     wounded  %d\nBugs  %d     killed  %d\nThrough the last line  %d\nFlood  %d a second%s" % [int(fight.clock) / 60, int(fight.clock) % 60, "  PAUSED" if fight.paused else ("  x%d" % int(fight.rate) if fight.rate > 1.0 else ""), m.strength(), m.lost_men, m.teams.reduce(func(a, t): return a + int(t.resting), 0), m.in_camp(), m.wounded(), fight.horde.alive(), fight.horde.killed(), fight.horde.leaked(), fight.inflow, note]
+	var m := fight.men; info.text = "%d:%02d%s\nGuardsmen  %d     fallen  %d\nSquads resting  %d     men in camp  %d     wounded  %d\nMachine guns empty  %d     low  %d\nBugs  %d     killed  %d\nThrough the last line  %d\nFlood  %d a second%s" % [int(fight.clock) / 60, int(fight.clock) % 60, "  PAUSED" if fight.paused else ("  x%d" % int(fight.rate) if fight.rate > 1.0 else ""), m.strength(), m.lost_men, m.teams.reduce(func(a, t): return a + int(t.resting), 0), m.in_camp(), m.wounded(), m.short(0.001), m.short(0.25), fight.horde.alive(), fight.horde.killed(), fight.horde.leaked(), fight.inflow, note]
 	news.text = "\n".join(fight.news)
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -143,7 +143,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		KEY_C: overview()
 		KEY_R: get_tree().reload_current_scene()
 		KEY_J: cam.set_tactical(true); cam.focus = fight.hottest(); cam.dist = 95.0
-		KEY_EQUAL, KEY_KP_ADD: fight.inflow = minf(fight.inflow + 100.0, 3000.0)
+		KEY_EQUAL, KEY_KP_ADD: fight.inflow = minf(fight.inflow + 100.0, 4000.0)
 		KEY_MINUS, KEY_KP_SUBTRACT: fight.inflow = maxf(fight.inflow - 100.0, 0.0)
 		KEY_SPACE: fight.paused = not fight.paused
 		KEY_T: fight.rate = 1.0 if fight.rate >= 4.0 else fight.rate * 2.0

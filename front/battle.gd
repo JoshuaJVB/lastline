@@ -1,7 +1,7 @@
 class_name Battle extends Node3D
 ## The swarm against the Guard on the new ground. Nobody commands it. Numbers are ours.
 
-var inflow := 2900.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
+var inflow := 2700.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
 const LEADERS := 4
 const RANGE := 105.0
 const HP := 260.0
@@ -27,6 +27,8 @@ var leaders: Array[Dictionary] = []
 var paused := false
 var rate := 1.0
 var fixed := 0.0
+var idle := false                # for tests: nobody carries anything
+var belt := 0.0                  # for tests: rounds beside each gun, 0 = as usual
 var rushes := 0
 var went := [0, 0, 0]            # rushes at a trench, at a strongpoint, past one
 var news: Array[String] = []
@@ -37,6 +39,8 @@ var _dead: MultiMesh
 var _load: MultiMesh             # crates on backs
 var _bear: MultiMesh             # second bearers, and the man between them
 var _poles: MultiMesh
+var _heap: MultiMesh             # crates at the forward dumps and beside the guns: as many as there are
+var _heaps: Array[Transform3D] = []
 var _tr: MultiMesh
 var _bl: MultiMesh
 var _mats: Array[ShaderMaterial] = []
@@ -82,8 +86,12 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 		for b: Array in [[tube, Vector3(0, 0, -2.2), Vector3(0.34, 0.34, 4.6)], [tube, Vector3(0, -0.05, 0.4), Vector3(0.7, 0.7, 1.4)], [n, Vector3(0, 1.3, -0.5), Vector3(2.4, 1.5, 0.12)], [n, Vector3(-0.95, 0.65, 0), Vector3(0.25, 1.3, 1.3)], [n, Vector3(0.95, 0.65, 0), Vector3(0.25, 1.3, 1.3)], [n, Vector3(0, 0.35, 2.0), Vector3(0.35, 0.3, 3.4)]]:
 			var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = b[2]; mi.mesh = x; mi.material_override = iron; mi.position = b[1]; b[0].add_child(mi)
 	for b in plan.artillery.size() / 4: _bats.append({"cool": rng.randf_range(4.0, SALVO_EVERY), "x": (plan.artillery[b * 4].x + plan.artillery[b * 4 + 3].x) * 0.5, "first": b * 4})
-	men = Garrison.new(); men.setup(self, land, plan)
+	men = Garrison.new(); if belt > 0.0: men.belt = belt
+	men.setup(self, land, plan); men.idle = idle
 	_bear = _multi(Shapes.guard(), men.hands.size() * 2, "res://shaders/guard.gdshader"); _load = _boxes(Vector3(0.62, 0.42, 0.40), Color(0.22, 0.24, 0.13), men.hands.size()); _poles = _boxes(Vector3(0.62, 0.05, 2.0), Color(0.42, 0.40, 0.33), men.hands.size())
+	for y in plan.bays:
+		if y.kind == "ammo": var t := (y.b - y.a).normalized(); for a in 12: var q := y.mid + t * (a % 6 - 2.5) * 1.25 + y.out * 1.35; _heaps.append(Transform3D(Basis(Vector3.UP, -t.angle()), Vector3(q.x, land.ground(y.mid.x, y.mid.y) + 0.4 + a / 6 * 0.75, q.y)))
+	_heap = _boxes(Vector3(1.1, 0.75, 0.8), Color(0.22, 0.24, 0.13), _heaps.size() + plan.guns.size() * 2)
 	for q in LEADERS:
 		var b := Shapes.synapse(0); add_child(b); (b.get_child(1) as OmniLight3D).light_energy = 0.0
 		((b.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = 0.08
@@ -110,8 +118,17 @@ func _draw_hands() -> void:
 		_poles.set_instance_transform(n, Transform3D(tilt, mid) if show and h.bearer else away)
 		_bear.set_instance_transform(n * 2 + 1, Transform3D(tilt * Basis(Vector3.RIGHT, -PI * 0.5), mid + tilt * Vector3(0, 0.18, 0.9)) if show and h.bearer and h.full else away); _bear.set_instance_custom_data(n * 2 + 1, Color(0.3, 0, 0, 0))
 
+func _draw_heaps() -> void:
+	var away := Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -80, 0))
+	for n in _heaps.size(): _heap.set_instance_transform(n, _heaps[n] if men.stock[n / 12] * 12.0 / Garrison.STOCK > n % 12 else away)
+	for g in plan.guns.size():
+		var u := plan.guns[g]; var b := Basis(Vector3.UP, -u.yaw)
+		for a in 2:
+			var p := u.pos + b * Vector3(0.95 + a * 0.55, 0, 0.9); p.y = land.ground(p.x, p.z) + 0.2
+			_heap.set_instance_transform(_heaps.size() + g * 2 + a, Transform3D(b.scaled(Vector3(0.42, 0.5, 0.75)), p) if men.ammo[g] > a * men.belt * 0.5 and men.carry[g] <= 0.0 else away)
+
 func _draw_men() -> void:
-	_draw_hands()
+	_draw_hands(); if Engine.get_process_frames() % 15 == 0: _draw_heaps()
 	for i in Garrison.MAX:
 		if men.state[i] == Garrison.DOWN:
 			_men.set_instance_transform(i, Transform3D(Basis(Vector3.UP, men.yaw[i]) * Basis(Vector3.RIGHT, PI * 0.5), men.pos[i] + Vector3(0, 0.25, 0))); _men.set_instance_custom_data(i, Color(fposmod(i * 0.618, 1.0), 0, 0, 0.25)); continue
@@ -133,6 +150,8 @@ func tell(what: String, k: int, l: int) -> void:
 	var line: String = ["front", "second", "third", "fourth", "last"][l] + " line"; var s := "Sector %d " % (k + 1)
 	if l == Garrison.LAST: line = "strongpoint %d" % (Garrison.fort_of(k) + 1) + (" has fallen" if what == "broken" else "")
 	_say(s + {"back": "falls back to the %s", "forward": "goes forward to retake the %s", "taken": "has retaken the %s", "failed": "fails to retake the %s", "broken": "is gone: %s"}[what] % line)
+func tell_ammo(what: String, k: int) -> void:
+	_say("Sector %d: a machine gun is out of ammunition" % (k + 1) if what == "gun" else "Sector %d: the ammunition dump is lost" % (k + 1) if what == "dump" else "Strongpoint %d is out of ammunition" % (k + 1))
 func _say(s: String) -> void:
 	news.append("%d:%02d  " % [int(clock) / 60, int(clock) % 60] + s)
 	if news.size() > 6: news.pop_front()

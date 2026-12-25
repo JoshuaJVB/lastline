@@ -20,6 +20,7 @@ func _ready() -> void:
 	for n in 6: var x := (p.forts[n].c.x + p.forts[n + 1].c.x) * 0.5; gaps.append(p.guns.filter(func(u: Defence.Gun) -> bool: return u.fort >= 0 and _hits(m, u, Vector2(x, p.z_at(4, x)))).size())
 	print("FORTS guns %d; strongpoint guns that hit the middle of each gap: %s; links %d" % [p.guns.size(), gaps, p.links.size()])
 	if m.arg("shots", "") == "1": await _shots(m, "f")
+	if m.arg("gaps", "") == "1": _gaps(m); get_tree().quit(); return
 	if m.arg("sides", "") == "1": _sides(g); get_tree().quit(); return
 	if m.arg("drill", "") == "": get_tree().quit(); return
 	if m.arg("shots", "") == "": f.visible = false; m.land.visible = false
@@ -42,6 +43,24 @@ func _sides(g: Garrison) -> void:
 		var was := g.moves.size(); var last := g.clock; var from := g.clock
 		for s in 900: g.clock += 0.1; g._carry(0.1); if s % 10 == 0: g._move_guns(3, f); if g.moves.size() > was and g.moves[-1][0] >= g.clock - 0.05: last = g.clock
 		print("SIDES %s: guns face %s | moves %d, the last after %.0f s" % [c[0], f.guns.map(func(u): return int(round(rad_to_deg(g.plan.guns[u].yaw)))), g.moves.size() - was, last - from])
+## The gaps on the last line: how much of each the guns hit as they stand at rest, how much once the crews have turned to a crowd in it, and how much any pit could.
+func _gaps(m: Front) -> void:
+	var g := m.fight.men; var p := m.plan; g.crewed.fill(1)
+	for a: int in [0, 2, 4]:
+		var c := p.forts[a].c; var e := p.forts[a + 2].c; var spots := []
+		for i in range(1, 8): for z: float in [-60.0, -40.0, -20.0, 0.0, 20.0]: var x := lerpf(c.x + 20.0, e.x - 20.0, i / 8.0); spots.append(Vector2(x, p.z_at(4, x) + z))
+		var could := spots.map(func(q): return _any_pit(m, q))
+		var rest_ := _in_gap(m, spots); var from := g.clock; var was := g.moves.size()
+		for n in g.threat.size(): g.threat[n].fill(0.0)
+		for n: int in [a, a + 2]: for q: Vector2 in spots: var v: Vector2 = q - p.forts[n].c; if v.length() < 130.0: g.threat[n][int(fposmod(atan2(v.x, -v.y), TAU) / TAU * Garrison.DIRS) % Garrison.DIRS] += 20.0
+		for s in 900: g.clock += 0.1; g._carry(0.1); if s % 10 == 0: for n: int in [a, a + 2]: g._move_guns(n, p.forts[n])
+		print("GAPS land %d, strongpoints %d and %d, %.0f m apart: no gun on %.0f%% of it at rest, %.0f%% once turned (%d moves), %.0f%% whatever they do | guns on a spot %.1f, %.1f, any pit %.1f" % [Front.number, a + 1, a + 3, c.distance_to(e), 100.0 * rest_.count(0) / rest_.size(), 100.0 * _in_gap(m, spots).count(0) / spots.size(), g.moves.size() - was, 100.0 * could.count(0) / could.size(), _mean(rest_), _mean(_in_gap(m, spots)), _mean(could)])
+func _any_pit(m: Front, q: Vector2) -> int:
+	var k := 0
+	for n in m.plan.forts.size(): for u in Defence.PITS: var t := Defence.Gun.new(); t.fort = n; m.plan.set_up(t, u); k += int(_hits(m, t, q))
+	return k
+func _in_gap(m: Front, spots: Array) -> Array: return spots.map(func(q): return m.plan.guns.filter(func(u): return u.fort >= 0 and _hits(m, u, q)).size())
+func _mean(a: Array) -> float: return a.reduce(func(x, y): return x + y, 0.0) / a.size()
 func _cover(g: Garrison, n: int, got: Array) -> void:
 	for b in Garrison.DIRS:
 		var y := (b + 0.5) * TAU / Garrison.DIRS; got[0] += g.threat[n][b]
