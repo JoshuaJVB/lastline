@@ -35,6 +35,8 @@ var looks: Looks
 var _heap: MultiMesh             # crates at the forward dumps and beside the guns: as many as there are
 var _heaps: Array[Transform3D] = []
 var _tr: MultiMesh
+var _sp: MultiMesh               # what the hive shoots
+var _si := 0
 var _bl: MultiMesh
 var _mats: Array[ShaderMaterial] = []
 var _ti := 0
@@ -63,6 +65,7 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 	var away := Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -80, 0))
 	for i in 1200: _dead.set_instance_transform(i, away)
 	for i in 1500: _tr.set_instance_custom_data(i, Color(-100, 1, 0, 0))
+	_sp = _multi(_glob(), 240, "res://shaders/spit.gdshader"); for i in 240: _sp.set_instance_custom_data(i, Color(-100, 1, 0, 0))
 	for i in 160: _bl.set_instance_custom_data(i, Color(-1000, 0, 0, 1))
 	for i in 8: var o := OmniLight3D.new(); o.light_color = Color(1.0, 0.55, 0.2); o.omni_range = 30; o.light_energy = 0; add_child(o); _light.append(o)
 	var iron := StandardMaterial3D.new(); iron.albedo_color = Color(0.05, 0.05, 0.055); iron.roughness = 0.4; iron.metallic = 0.6
@@ -152,9 +155,18 @@ func tell_crew(what: String, n: int, c: Garrison.Crew) -> void:
 func tell_brood(what: String, k: int, kind: int) -> void:
 	if clock - _told.get(what + str(k), -99.0) < 15.0: return
 	_told[what + str(k)] = clock; _say("Sector %d: " % (k + 1) + ("Warriors are in the trench" if what == "in" else "a brood of Warriors is dead, the bugs there are on their own" if kind == Overmind.GUN else "a brood of Warriors is dead"))
-## A shot of the hive's on its way, and where it bursts.
-func trace(o: Vector3, to: Vector3, secs: float, kind: float) -> void:
-	_tr.set_instance_transform(_ti, Transform3D(Basis(to - o, Vector3.UP, Vector3.BACK), o)); _tr.set_instance_custom_data(_ti, Color(clock, maxf(secs, 0.03), kind, 0)); _ti = (_ti + 1) % 1500
+## A shot of the hive's on its way, and where it bursts: something wet and heavy, not light.
+func spit(o: Vector3, to: Vector3, secs: float) -> void:
+	_sp.set_instance_transform(_si, Transform3D(Basis(to - o, Vector3.UP, Vector3.BACK), o)); _sp.set_instance_custom_data(_si, Color(clock, maxf(secs, 0.03), rng.randf(), 0)); _si = (_si + 1) % 240
+## Pointed in front, a tail behind; 1 m along x, the shader sets the size.
+static func _glob() -> ArrayMesh:
+	var s := SurfaceTool.new(); s.begin(Mesh.PRIMITIVE_TRIANGLES); var ring := [[0.0, 0.0], [0.45, 0.35], [0.78, 1.0], [0.94, 0.7], [1.0, 0.0]]
+	for r in 4:
+		for a in 6:
+			var u := a * TAU / 6.0; var w := (a + 1) * TAU / 6.0; var p := func(e: Array, v: float) -> Vector3: return Vector3(e[0] - 0.5, cos(v) * e[1], sin(v) * e[1])
+			var q := [p.call(ring[r], u), p.call(ring[r + 1], u), p.call(ring[r + 1], w), p.call(ring[r], w)]
+			for k: int in [0, 1, 2, 0, 2, 3]: var v: float = u if k < 2 else w; s.set_normal(Vector3(0.2, cos(v), sin(v)).normalized()); s.add_vertex(q[k])
+	return s.commit()
 func splash(p: Vector3) -> void:
 	_bl.set_instance_transform(_bi, Transform3D(Basis(), p - Vector3(0, 0.6, 0))); _bl.set_instance_custom_data(_bi, Color(clock, 1.5, 2.0 + rng.randf(), 0.8)); _bi = (_bi + 1) % 160
 func _say(s: String) -> void:

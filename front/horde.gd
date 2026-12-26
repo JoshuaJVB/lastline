@@ -11,6 +11,7 @@ var coarse := PackedInt32Array()     # per 8 m cell: bugs a machine gun could hi
 var targets := PackedVector4Array()  # the bug each man would shoot at, w 0 = none in sight
 var out := PackedInt32Array()        # see Out in the shader
 var vis := PackedInt32Array()        # which guns see each 2 m cell
+var tall := PackedInt32Array()       # how many guns can hit a Warrior standing there, +100 if riflemen can
 var time := 0.0
 var spawn_p := 0.0
 var going := PackedFloat32Array()    # seconds into each brood's rush
@@ -51,7 +52,7 @@ func _init_gpu(field: Field) -> void:
 	_shader = _rd.shader_create_from_spirv((load("res://shaders/horde.glsl") as RDShaderFile).get_spirv()); _pipe = _rd.compute_pipeline_create(_shader)
 	var c := Field.GW * Land.ROWS
 	_buf = [_mk(n * 64), RenderingServer.multimesh_get_buffer_rd_rid(multimesh.get_rid()), _mk(c * 4), _mk(c * 4), _mk(c * 4, field.flags.to_byte_array()),
-		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 16), _mk(41472), _mk(39104)]
+		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 20), _mk(41472), _mk(39104)]
 	var us: Array[RDUniform] = []
 	for i in _buf.size():
 		var u := RDUniform.new(); u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER; u.binding = i; u.add_id(_buf[i]); us.append(u)
@@ -82,13 +83,14 @@ func _step_gpu(dt: float, data: PackedByteArray, sent: Array, look: bool) -> voi
 	for i in 8: p.append([2, band])
 	if not sent.is_empty(): p += [[5, n], [12, 256], [6, n]]
 	p += [[7, n], [9, n], [11, BIGS], [10, MEN]]; _dispatch(p, dt)
-	if done: _rd.buffer_get_data_async(_buf[7], _on_vis, 0, c * 4)
+	if done: _rd.buffer_get_data_async(_buf[7], _on_vis, 0, c * 4); _rd.buffer_get_data_async(_buf[7], _on_tall, c * 16, c * 4)
 	if not sent.is_empty(): _rd.buffer_get_data_async(_buf[9], _on_rays.bind(sent))
 	if not _busy:
 		_busy = true
 		_rd.buffer_get_data_async(_buf[5], _on_coarse); _rd.buffer_get_data_async(_buf[9], _on_out)
 
 func _on_vis(d: PackedByteArray) -> void: vis = d.to_int32_array()
+func _on_tall(d: PackedByteArray) -> void: tall = d.to_int32_array()
 func _on_coarse(d: PackedByteArray) -> void: coarse = d.to_int32_array()
 func _on_out(d: PackedByteArray) -> void: out = d.to_int32_array(); targets = d.slice(14528, 39104).to_vector4_array(); _busy = false
 func _on_rays(d: PackedByteArray, sent: Array) -> void:

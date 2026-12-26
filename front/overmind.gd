@@ -31,18 +31,23 @@ const HITS := [2, 0, 1]          # men one blow can reach
 const HURTS := [5.0, 0.0, 14.0]  # a man takes 10, one behind a machine gun 20
 const SHOT_FAR := 190.0          # m the gun brood shoots
 const SALVO := 3                 # shots one after the other
-const PAUSE := 3.2               # s between salvoes; half that during a rush
 const FLY := 95.0                # m/s
-const AIM := 0.40                # chance that a shot hits the man it was meant for: he stands in a trench
+const AIM := [0.55, 0.22]        # chance that a shot hits the man it was meant for, at 40 m and at SHOT_FAR; a third less if he has his head down
 const SHOT_HURTS := 6.0
 const PIN_R := 4.5               # m round where it lands: men there keep their heads down
 const PIN := 2.6                 # s
+const WIDE := 0.024              # rad a miss goes astray to the sides, and half of that up or down
+const FLINCH := 30.0             # wounds after which one that stepped up to shoot drops back
+const DRIVEN := 60.0             # wounds a brood takes on its way before it runs for the nearest cover
+const PEEK := 7                  # cells of 2 m round its place in cover where it looks for a spot to shoot from
 const LEAVES := 7.0              # s without a man in reach before a brood goes back to its branch
 
 class Beast:
 	var n: int; var brood: int; var kind: int; var slot: int; var pos := Vector2.ZERO; var y := 0.0; var yaw := 0.0; var hp := 0.0; var alive := false; var fall := 9.0; var charge := false; var prey := -1; var look := 0.0; var cool := 0.0; var struck := -9.0; var shot := -9.0; var left := 0; var spot := 0.0; var kills := 0; var wounds := [0.0, 0.0]
+	var act := 0; var until := 0.0; var den := Vector2.INF; var den_of := Vector2.INF; var nest := Vector2.INF; var hp0 := 0.0; var bursts := 0      # a gun Warrior's place in cover, and the spot he steps up to
 class Brood:
 	var q: int; var kind: int; var branch := 0; var pos := Vector2.ZERO; var path := PackedVector2Array(); var plan := 0.0; var mode := COME; var wait := 0.0; var start := 0.0; var quiet := 0.0; var place := Vector2.INF
+	var tries := []; var found := PackedVector2Array(); var worth := -1e9; var wants := -1.0; var bled := 0.0; var runs := false; var back := false
 class Branch:
 	var n: int; var home: float; var rush := 0.0; var since := 0.0; var aim := Vector4(); var place := Vector2.ZERO; var forward := false; var line := -9; var waiting := 0; var lead := -1
 enum {COME, WAIT, IN}
@@ -85,8 +90,8 @@ func reach(u: Brood) -> float: return REACH_HOLD if u.kind == GUN else REACH_FIG
 
 func _arrive(u: Brood) -> void:
 	if u.kind != GUN: u.branch = _where()
-	u.pos = Vector2(clampf(branches[u.branch].home + rng.randf_range(-40, 40), -425, 425), -466.0 if clock > 0.0 or u.kind != GUN else -420.0); u.path = PackedVector2Array(); u.plan = 0.3 + 0.2 * u.q; u.mode = COME; u.place = Vector2.INF; u.wait = RETURN
-	for s: Beast in of(u): s.alive = true; s.hp = HP[u.kind]; s.kills = 0; s.wounds = [0.0, 0.0]; s.pos = u.pos + _slot(s, Vector2(0, 1)); s.fall = 0.0; s.charge = false; s.prey = -1; s.cool = rng.randf_range(0.0, 2.0); s.yaw = 0.0; s.spot = (s.slot - 1.0) * 7.0
+	u.pos = Vector2(clampf(branches[u.branch].home + rng.randf_range(-40, 40), -425, 425), -466.0 if clock > 0.0 or u.kind != GUN else -420.0); u.path = PackedVector2Array(); u.plan = 0.3 + 0.2 * u.q; u.mode = COME; u.place = Vector2.INF; u.wait = RETURN; u.tries = []; u.wants = -1.0; u.bled = 0.0; u.runs = false; u.back = false
+	for s: Beast in of(u): s.alive = true; s.hp = HP[u.kind]; s.kills = 0; s.wounds = [0.0, 0.0]; s.pos = u.pos + _slot(s, Vector2(0, 1)); s.fall = 0.0; s.charge = false; s.prey = -1; s.cool = rng.randf_range(0.0, 2.0); s.yaw = 0.0; s.spot = (s.slot - 1.0) * 7.0; s.act = 0; s.den = Vector2.INF; s.den_of = Vector2.INF; s.left = 0
 
 ## Where the next brood is worth the most: a branch without one first, then where the fewest men hold the line.
 func _where() -> int:
@@ -99,7 +104,7 @@ func _where() -> int:
 
 func hurt(n: int, d: float, by := 0) -> void:      # by: 0 bullets, 1 shells
 	var s := beasts[n]; if not s.alive: return
-	s.hp -= d; s.wounds[by] += d; if s.hp > 0.0: return
+	s.hp -= d; s.wounds[by] += d; broods[s.brood].bled += d; if s.hp > 0.0: return
 	log.append([clock, s.kind, broods[s.brood].mode if broods[s.brood].mode != IN else (IN if s.charge else WAIT), b.hold_z(s.pos.x) - s.pos.y, s.wounds.duplicate(), s.kills, s.n])
 	s.alive = false; s.fall = 0.0; s.charge = false; did["warriors lost"] += 1
 	if living(broods[s.brood]) == 0: did["broods lost"] += 1; broods[s.brood].wait = RETURN; b.tell_brood("dead", Garrison.sec_of(s.pos.x), broods[s.brood].kind)
@@ -161,7 +166,11 @@ func _aim(r: Branch) -> Vector4:
 	return best
 
 func _bits(m: int) -> int: return (m & 127) + ((m >> 30) & 1) + ((m >> 31) & 1)
-func _hidden(p: Vector2) -> bool: var c := land.cell_of(p); return horde.vis[c.y * Field.GW + c.x] == 0
+func _tall(p: Vector2) -> int: var c := land.cell_of(p); return horde.tall[c.y * Field.GW + c.x]      # how many can hit a Warrior there
+func _hidden(p: Vector2) -> bool: return _tall(p) == 0
+func _open(l: PackedVector2Array) -> int:
+	var t := 0; for p in l: t += int(_tall(p) > 0)
+	return t
 
 # --- a brood on its way, and waiting
 
@@ -178,44 +187,73 @@ func _move(u: Brood, dt: float) -> void:
 		u.pos = mid; if clock < u.start: return
 		u.quiet = 0.0 if of(u).any(func(s: Beast) -> bool: return s.alive and s.prey >= 0) else u.quiet + dt
 		if branches[u.branch].rush <= 0.0 and u.quiet > LEAVES:
-			u.mode = COME; u.plan = 0.0; u.path = PackedVector2Array(); u.place = Vector2.INF; for s: Beast in of(u): s.charge = false
+			u.mode = COME; u.pos = mid; u.path = PackedVector2Array([_shelter(mid)]); u.place = branches[u.branch].place; u.plan = 15.0; u.wants = -1.0; u.back = true      # what they have taken is cover too
+			for s: Beast in of(u): s.charge = false
 		return
 	var r := branches[u.branch]; u.plan -= dt
 	if r.lead == u.q:
 		var h := men.held[Garrison.sec_of(u.pos.x)]
 		if h != r.line and r.rush <= 0.0: u.plan = minf(u.plan, 1.0); r.line = h
 	elif r.place.distance_to(u.place) > 30.0 and u.place != Vector2.INF and r.forward: u.plan = minf(u.plan, 2.0)
-	if u.plan <= 0.0 and not _planned and not horde.vis.is_empty():
-		_planned = true; u.plan = 45.0; var goal := _ground(r) if r.lead == u.q or r.lead < 0 else _beside(u, r); u.place = r.place; u.path = _way(u.pos, goal)
-	if u.path.is_empty(): u.mode = WAIT; return
+	u.bled = maxf(u.bled - 12.0 * dt, 0.0)
+	if u.plan <= 0.0 and not _planned and not horde.tall.is_empty():
+		_planned = true; u.runs = false
+		if r.lead == u.q or r.lead < 0: _seek(u, r)
+		else:
+			var way := _way(u.pos, _beside(u, r)); u.wants = clock if u.wants < 0.0 else u.wants
+			if u.mode == WAIT and r.rush <= 0.0 and _hidden(u.pos) and _open(way) > 4.0 + 0.3 * (clock - u.wants): u.plan = 5.0      # safe here, and the way is not
+			else: u.plan = 45.0; u.place = r.place; u.path = way; u.wants = -1.0
+	if u.path.is_empty():
+		if u.place != Vector2.INF: u.mode = WAIT      # else it has not looked for a place yet
+		return
+	if u.bled > DRIVEN and not u.runs and _tall(u.pos) > 0: u.runs = true; u.bled = 0.0; u.path = PackedVector2Array([_shelter(u.pos)]); u.plan = 6.0; u.tries = []      # shot at in the open: into the nearest cover, then think again
 	u.mode = COME; if mid.distance_to(u.pos) > 9.0: return      # wait for the slow ones
 	var to := u.path[0] - u.pos; if to.length() < 1.0: u.path = u.path.slice(1)
-	else: u.pos += to.normalized() * SPEED * dt
+	else: u.pos += to.normalized() * (SPEED if _tall(u.pos) == 0 else CHARGE) * dt      # quickly where they can be seen
 
 ## Quietest way there: the cells guns can see cost more.
 func _way(from: Vector2, goal: Vector2) -> PackedVector2Array:
 	var c0 := land.cell_of(Vector2(minf(from.x, goal.x) - 60, minf(from.y, goal.y) - 6)); var c1 := land.cell_of(Vector2(maxf(from.x, goal.x) + 60, maxf(from.y, goal.y) + 6))
-	var v := horde.vis; var w := Field.GW
+	var v := horde.tall; var w := Field.GW
 	for j in range(maxi(c0.y, 2), mini(c1.y, Land.ROWS - 3) + 1):
 		for i in range(maxi(c0.x, 2), mini(c1.x, w - 3) + 1):
 			var k := j * w + i; var m := v[k]; var edge := 0 if m != 0 else int(v[k - 2] != 0) + int(v[k + 2] != 0) + int(v[k - 2 * w] != 0) + int(v[k + 2 * w] != 0)      # three abreast and tall: not along the edge of cover either
-			land.nav.set_point_weight_scale(Vector2i(i, j), 1.0 + (3.0 * edge if m == 0 else 12.0 * _bits(m)))
+			land.nav.set_point_weight_scale(Vector2i(i, j), 1.0 + (1.0 * edge if m == 0 else 10.0 + 4.0 * (m % 100) + (10.0 if m > 99 else 0.0)))
 	return land.route_quiet(from, goal)
 
-## Where the bugs of a branch gather: deep cover 40 to 190 m from the men. From the best of them the one where a Warrior, twice as tall as a bug, can see over the edge and shoot.
-func _ground(r: Branch) -> Vector2:
-	var all := []; var guns := _targets(r.home, 130.0)
-	for x in range(int(r.home) - 70, int(r.home) + 71, 4):
-		for d in range(40, 191, 6):
-			var z := b.hold_z(x) - d; var c := land.cell_of(Vector2(x, z)); var hid := 0; if z < -455.0: continue
-			for j in range(-2, 3): for i in range(-2, 3): hid += int(horde.vis[clampi(c.y + j, 0, Land.ROWS - 1) * Field.GW + clampi(c.x + i, 0, Field.GW - 1)] == 0)
-			all.append([hid * 3.0 - absf(x - r.place.x if r.place != Vector2.ZERO else x - r.home) * 0.08 - d * 0.05 - (0.0 if horde.vis[c.y * Field.GW + c.x] == 0 else 60.0), Vector2(x, z)])
-	if all.is_empty(): return Vector2(r.home, b.hold_z(r.home) - 45.0)
-	all.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0]); var best: Vector2 = all[0][1]; var top := -1e9
-	for e: Array in all.slice(0, 24):
-		var v: float = e[0]; var eye := Vector3(e[1].x, land.ground(e[1].x, e[1].y) + 2.7, e[1].y); var saw := 0
-		for t: Vector3 in guns.slice(0, 5): saw += int(eye.distance_to(t) < SHOT_FAR and land.sees(eye, t))
-		v += 6.0 * mini(saw, 3); if v > top: top = v; best = e[1]
+## The gun brood looks for ground step by step: a few good places, the way to each, and how much of it lies in the open.
+## Where it stands may be good enough. If the way is a bad one it stays, unless its bugs are going over and draw the fire, or it has waited long.
+func _seek(u: Brood, r: Branch) -> void:
+	if u.tries.is_empty(): u.tries = _grounds(r, u); u.worth = -1e9; u.found = PackedVector2Array(); u.wants = clock if u.wants < 0.0 else u.wants
+	if u.tries.is_empty(): u.plan = 10.0; return
+	var e: Array = u.tries.pop_front(); var way := _way(u.pos, e[1]); var v: float = e[0] - 2.0 * _open(way) - 0.02 * way.size()
+	if way.size() > 0 and v > u.worth: u.worth = v; u.found = way
+	if not u.tries.is_empty(): u.plan = 0.1; return
+	if u.mode == WAIT:
+		var here := _value(u.pos, r) - (0.0 if _tall(u.pos) == 0 else 30.0)
+		if here > u.worth - 8.0: u.plan = 20.0; u.wants = -1.0; return
+		if r.rush <= 0.0 and _open(u.found) > 4.0 + 0.3 * (clock - u.wants): u.plan = 4.0; return
+	u.path = u.found; u.plan = 45.0; u.wants = -1.0; u.place = r.place
+
+## What a place is worth to gather at: hidden all round, 40 to 190 m from the men, with an edge close by to shoot from that shows a Warrior to few guns and hides his bugs.
+func _value(p: Vector2, r: Branch) -> float:
+	var d := b.hold_z(p.x) - p.y; if d < 38.0 or p.y < -458.0: return -1e3
+	var c := land.cell_of(p); var hid := 0; var edge := 0; var w := Field.GW; if c.x < PEEK or c.x >= w - PEEK or c.y < PEEK or c.y >= Land.ROWS - PEEK: return -1e3
+	for j in range(-2, 3): for i in range(-2, 3): hid += int(horde.tall[(c.y + j) * w + c.x + i] == 0)
+	for j in range(-6, 7, 2): for i in range(-6, 7, 2): var k := (c.y + j) * w + c.x + i; var t := horde.tall[k] % 100; edge += int(t > 0 and t < 5 and horde.vis[k] == 0)
+	return hid * 1.6 + 4.0 * mini(edge, 5) - absf(p.x - r.home) * 0.10 - maxf(d - 60.0, 0.0) * 0.10 - (0.0 if horde.tall[c.y * w + c.x] == 0 else 40.0)
+
+func _grounds(r: Branch, u: Brood) -> Array:
+	var all := []; for x in range(int(r.home) - 70, int(r.home) + 71, 5): for d in range(44, 191, 6): var p := Vector2(x, b.hold_z(x) - d); var v := _value(p, r) - p.distance_to(u.pos) * 0.03; if v > 0.0: all.append([v, p])
+	all.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0]); var some := []
+	for e: Array in all:
+		if some.all(func(o: Array) -> bool: return (o[1] as Vector2).distance_to(e[1]) > 18.0): some.append(e)
+		if some.size() == 4: break
+	return some if not some.is_empty() else [[0.0, Vector2(r.home, maxf(b.hold_z(r.home) - 120.0, -455.0))]]
+
+func _shelter(p: Vector2) -> Vector2:
+	var best := p; var least := 1e9
+	for j in range(-24, 25, 2): for i in range(-24, 25, 2): var q := p + Vector2(i, j); var d := q.distance_to(p) + (2.0 if j > 0 else 0.0); if d < least and _hidden(q) and _hidden(q + Vector2(2, 0)) and _hidden(q - Vector2(2, 0)): least = d; best = q
 	return best
 
 ## A brood that will go in waits near the gun brood, in the same cover, a little nearer to the men.
@@ -245,7 +283,9 @@ func _live(s: Beast, u: Brood, dt: float) -> void:
 	else:
 		var way := Vector2(0, 1) if u.path.is_empty() else (u.path[mini(3, u.path.size() - 1)] - u.pos).normalized(); if way == Vector2.ZERO: way = Vector2(0, 1)
 		to = u.pos + _slot(s, way) - s.pos if u.mode != IN else Vector2.ZERO; if to.length() < 0.6: to = Vector2.ZERO; face = Vector2(0, 1)
-	if s.kind == GUN: _shoot(s, u, dt); if s.prey >= 0 and to == Vector2.ZERO: face = Vector2(men.pos[s.prey].x, men.pos[s.prey].z) - s.pos
+	if s.kind == GUN and u.mode == WAIT:
+		to = _duel(s, u) - s.pos; if to.length() < 0.5: to = Vector2.ZERO
+		if s.act == 2 and s.prey >= 0: face = Vector2(men.pos[s.prey].x, men.pos[s.prey].z) - s.pos
 	for i in SIZE: var o := beasts[s.brood * SIZE + i]; if o != s and o.alive: var e := s.pos - o.pos; var l := e.length(); if l < 2.2: to += (e / l if l > 0.05 else Vector2(1, 0)) * (2.2 - l) * 2.0
 	if to != Vector2.ZERO:
 		var go := minf(pace, to.length() * 2.0) * (0.7 if land.mask[int(s.pos.y + 500.0) * Field.W + int(s.pos.x + 450.0)] < -0.6 else 1.0)      # climbing through a trench
@@ -274,43 +314,88 @@ func _strike(s: Beast) -> void:
 
 # --- the gun broods
 
-## Men it could shoot at near x: those behind machine guns, nearest first.
-func _targets(x: float, wide: float) -> Array:
-	var all := []; for g in b.plan.guns.size(): var p := b.plan.guns[g].pos; if absf(p.x - x) < wide and men.crewed[g]: all.append(p)
-	all.sort_custom(func(p: Vector3, q: Vector3) -> bool: return absf(p.x - x) - p.z < absf(q.x - x) - q.z); return all
-
 func muzzle(s: Beast) -> Vector3: return Vector3(s.pos.x, s.y + 2.5, s.pos.y) + Vector3(sin(s.yaw), 0, cos(s.yaw)) * 1.5
 
-func _shoot(s: Beast, u: Brood, _dt: float) -> void:
+## In cover, up to an edge, a salvo or two, and back again; at once if he is hit hard there. The next time from another spot. While his bugs are going over he keeps at it.
+func _duel(s: Beast, u: Brood) -> Vector2:
+	if s.den_of != u.pos: s.den_of = u.pos; s.den = _den(s, u); s.act = 0; s.until = clock + rng.randf_range(0.5, 3.0)
+	var rush := branches[u.branch].rush > 0.0
+	match s.act:
+		0:
+			if clock < s.until or s.pos.distance_to(s.den) > 2.0: return s.den
+			s.nest = _nest(s)
+			if s.nest == Vector2.INF: s.until = clock + rng.randf_range(2.0, 5.0)
+			else: s.act = 1; s.hp0 = s.hp; s.until = clock + 6.0; s.bursts = 4 if rush else 1 + rng.randi() % 2; s.left = 0; s.cool = 0.0
+			return s.den
+		1:
+			if s.pos.distance_to(s.nest) < 0.9: s.act = 2; s.cool = 0.4
+			elif clock > s.until or s.hp0 - s.hp > FLINCH: _back(s, rush)
+		2:
+			if s.bursts <= 0 or s.hp0 - s.hp > FLINCH: _back(s, rush)
+			else: _shoot(s)
+	return s.nest if s.act > 0 else s.den
+
+func _back(s: Beast, rush: bool) -> void: s.act = 0; s.left = 0; s.until = clock + rng.randf_range(1.0, 2.5) * (1.0 if rush else 2.2) * (2.0 if s.hp0 - s.hp > FLINCH else 1.0)
+
+## His own place in cover, near where the brood stands and not on top of the others.
+func _den(s: Beast, u: Brood) -> Vector2:
+	var want := u.pos + _slot(s, Vector2(0, 1)); var best := want; var least := 1e9
+	for j in range(-8, 9, 2):
+		for i in range(-8, 9, 2):
+			var p := want + Vector2(i, j); var v := p.distance_to(want) + (0.0 if _hidden(p) else 40.0)
+			for e: Vector2 in [Vector2(4, 0), Vector2(-4, 0), Vector2(0, 4), Vector2(0, -4)]: v += 0.0 if _hidden(p + e) else 4.0      # not right at the edge: he steps up to it
+			for o: Beast in of(u): if o != s and o.alive and o.den_of == u.pos and o.den.distance_to(p) < 2.8: v += 12.0
+			if v < least: least = v; best = p
+	return best
+
+## An edge near his cover from which he sees somebody worth a shot, while few guns can see him and the ground hides him to the waist.
+func _nest(s: Beast) -> Vector2:
+	var c := land.cell_of(s.den); var all := []
+	for j in range(-PEEK, PEEK + 1):
+		for i in range(-PEEK, PEEK + 1):
+			var k := clampi(c.y + j, 0, Land.ROWS - 1) * Field.GW + clampi(c.x + i, 0, Field.GW - 1); var t := horde.tall[k]; if t == 0 or horde.vis[k] != 0 or t % 100 > 6: continue
+			var p := Vector2(c + Vector2i(i, j)) * 2.0 + Vector2(-449, -499); var v := absf(p.distance_to(s.den) - 6.0) + 1.5 * (t % 100) + rng.randf() * 7.0; if p.distance_to(s.nest) < 3.0: v += 8.0
+			for n in SIZE: var o := beasts[s.brood * SIZE + n]; if o != s and o.alive and o.act > 0 and o.nest.distance_to(p) < 3.0: v += 20.0
+			all.append([v, p])
+	if all.is_empty(): return Vector2.INF
+	all.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0]); var marks := _marks(s)
+	for e: Array in all.slice(0, 5): for i: int in marks: if _clear(e[1], land.ground(e[1].x, e[1].y), i): s.prey = i; return e[1]
+	return Vector2.INF
+
+func _shoot(s: Beast) -> void:
 	if s.cool > 0.0: return
 	if s.left <= 0:
-		s.cool = 0.8; if s.prey < 0 or not _sees(s, s.prey) or rng.randf() < 0.3: s.prey = _mark(s)
-		if s.prey < 0: return
+		s.cool = 0.5
+		if s.prey < 0 or not _sees(s, s.prey) or rng.randf() < 0.3:
+			s.prey = -1; for i: int in _marks(s): if _sees(s, i): s.prey = i; break
+		if s.prey < 0: s.bursts -= 1; return
 		s.left = SALVO
 	if s.prey < 0 or (men.state[s.prey] != Garrison.POST and men.state[s.prey] != Garrison.GO): s.left = 0; s.prey = -1; return
-	s.left -= 1; s.cool = 0.28 if s.left > 0 else PAUSE * rng.randf_range(0.8, 1.2) * (0.5 if branches[u.branch].rush > 0.0 else 1.0)
-	var o := muzzle(s); var hit := rng.randf() < AIM; var at := men.pos[s.prey] + Vector3(0, 1.2, 0) + (Vector3.ZERO if hit else Vector3(rng.randf_range(-2.2, 2.2), rng.randf_range(-0.6, 0.5), rng.randf_range(-1.6, 0.6)))
-	var t := o.distance_to(at) / FLY; _air.append([clock + t, s.prey, at, hit]); s.shot = clock; did["shots"] += 1; b.trace(o, at, t, 2.0)
+	s.left -= 1; s.cool = 0.28 if s.left > 0 else rng.randf_range(0.9, 1.5)
+	if s.left == 0: s.bursts -= 1
+	var o := muzzle(s); var i := s.prey; var to := men.pos[i] + Vector3(0, 1.2, 0); var far := o.distance_to(to); s.shot = clock; did["shots"] += 1
+	if rng.randf() < lerpf(AIM[0], AIM[1], clampf((far - 40.0) / (SHOT_FAR - 40.0), 0.0, 1.0)) * (0.67 if men.ducks[i] > clock else 1.0):
+		var t := far / FLY; _air.append([clock + t, i, to, true]); b.spit(o, to, t); return
+	var side := rng.randfn(0.0, WIDE); var up := rng.randfn(0.15 * WIDE, 0.5 * WIDE); var d := (to - o) / far; d = (d + d.cross(Vector3.UP).normalized() * side + Vector3.UP * up).normalized()      # into the ground short of him, into the edge of the trench, or over his head
+	var end := men.reach(o, d, 240.0); var at := o + d * end; _air.append([clock + end / FLY, i, at, false, end < 239.0, far * Vector2(side, up).length()]); b.spit(o, at, end / FLY)
 
-func _sees(s: Beast, i: int) -> bool:
+func _sees(s: Beast, i: int) -> bool: return _clear(s.pos, s.y, i)
+func _clear(p: Vector2, y: float, i: int) -> bool:
 	if men.state[i] != Garrison.POST: return false
-	var p := men.pos[i]; return Vector2(p.x, p.z).distance_to(s.pos) < SHOT_FAR and land.sees(Vector3(s.pos.x, s.y + 2.6, s.pos.y), p + Vector3(0, 1.4, 0))
+	var m := men.pos[i]; return Vector2(m.x, m.z).distance_to(p) < SHOT_FAR and land.sees(Vector3(p.x, y + 2.6, p.y), m + Vector3(0, 1.4, 0))
 
-## Whoever does the most harm: a machine gun that is firing, then any machine gun, then riflemen. A few are looked at each time, not all.
-func _mark(s: Beast) -> int:
+## Whoever does the most harm: machine gunners first, then riflemen. The five worth most, in order.
+func _marks(s: Beast) -> Array:
 	var near_ := []
 	for p in men.posts:
-		if p.man < 0 or men.state[p.man] != Garrison.POST: continue
-		var d := Vector2(p.at.x, p.at.z).distance_to(s.pos); if d > SHOT_FAR: continue
-		if p.gun < 0 and rng.randf() > 0.12: continue
-		near_.append([d * (0.45 if p.gun >= 0 else 1.0) * rng.randf_range(0.7, 1.3), p.man])
-	near_.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
-	for e: Array in near_.slice(0, 5): if _sees(s, e[1]): return e[1]
-	return -1
+		if p.man < 0 or men.state[p.man] != Garrison.POST or (p.gun < 0 and rng.randf() > 0.12): continue
+		var d := Vector2(p.at.x, p.at.z).distance_to(s.pos); if d < SHOT_FAR: near_.append([d * (0.45 if p.gun >= 0 else 1.0) * rng.randf_range(0.7, 1.3), p.man])
+	near_.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0]); return near_.slice(0, 5).map(func(e: Array) -> int: return e[1])
 
 func _land() -> void:
 	for k in range(_air.size() - 1, -1, -1):
 		var a: Array = _air[k]; if clock < a[0]: continue
-		_air.remove_at(k); var i: int = a[1]; var at: Vector3 = a[2]; b.splash(at)
-		did["times pinned"] += men.duck(at, PIN_R, PIN)
+		_air.remove_at(k); var i: int = a[1]; var at: Vector3 = a[2]
+		if a[3] or a[4]: b.splash(at); did["times pinned"] += men.duck(at, PIN_R, PIN)
+		if not a[3] and a[5] < 3.0: did["times pinned"] += men.duck(men.pos[i], 1.5, PIN * 0.6)      # that one went close past him
 		if a[3] and men.state[i] == Garrison.POST and men.pos[i].distance_to(at) < 2.5: var g := men.gun_of(i); if men.hurt(i, SHOT_HURTS): did["men shot"] += 1; did["crews shot"] += int(g >= 0)

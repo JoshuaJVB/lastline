@@ -13,7 +13,7 @@ layout(set=0,binding=3,std430) buffer Phi { float phi[]; };      // travel cost 
 layout(set=0,binding=4,std430) buffer Flags { uint flags[]; };
 layout(set=0,binding=5,std430) buffer Coarse { uint coarse[]; };
 layout(set=0,binding=6,std430) buffer Height { float hgt[]; };
-layout(set=0,binding=7,std430) buffer Vis { uint vis[]; };       // per 2 m cell: how many guns can hit a bug standing there (+ bit 30 men see it, bit 31 edge); then which guns: 0-31, 32-63, 64-95
+layout(set=0,binding=7,std430) buffer Vis { uint vis[]; };       // per 2 m cell: how many guns can hit a bug standing there (+ bit 30 men see it, bit 31 edge); then which guns: 0-31, 32-63, 64-95; then how many guns can hit a creature as tall as a Warrior, +100 if riflemen can
 layout(set=0,binding=8,std430) buffer In {
 	vec4 cfg;            // spawn chance
 	vec4 cfg2;           // guns, men, rays, blasts
@@ -49,6 +49,7 @@ const float RUSH_FROM=255.0;
 const float BACK=190.0, BACK_TO=245.0;   // what waiting out of range is worth (a metre walked unseen costs 1, in sight 2 to 10), and how far back that goes
 const float HOLD_FROM=195.0, HOLD_TO=20.0;  // m from the trench: led bugs wait in cover all through this depth, each at its own
 const float LEAF=14.0;          // m of wood a man can see and shoot through; flags = wood
+const float ROOMY=6.5;           // m bugs keep clear round a big creature, less while they run
 const float BIG_WIDE=0.95;       // m, half as wide as a big creature is hit
 const float BIG_GUN=0.55, BIG_RIFLE=0.75;   // a big creature looks this much nearer than a bug at the same distance: men shoot at it first, but not only at it
 const float BLOW=0.9;            // s to wind up a blow
@@ -126,7 +127,7 @@ void main(){
 	if(pc.mode==2u||pc.mode==8u){
 		if(i>=uint(GW*GH)) return; ivec2 c=ivec2(int(i)%GW,int(i)/GW); vec2 w=ORG+(vec2(c)+0.5)*2.0;
 		if(pc.mode==8u&&uint(c.y)%SLICES!=uint(pc.line)) return;
-		if(w.y<SPAWN_Z-15.0||w.y>FIGHT_Z){ phi[i]=1e5; if(pc.mode==8u){ vis[i]=0u; vis[i+uint(GW*GH)]=0u; vis[i+uint(2*GW*GH)]=0u; vis[i+uint(3*GW*GH)]=0u; } return; }
+		if(w.y<SPAWN_Z-15.0||w.y>FIGHT_Z){ phi[i]=1e5; if(pc.mode==8u){ vis[i]=0u; vis[i+uint(GW*GH)]=0u; vis[i+uint(2*GW*GH)]=0u; vis[i+uint(3*GW*GH)]=0u; vis[i+uint(4*GW*GH)]=0u; } return; }
 		if(pc.mode==8u){ // which guns can hit a bug here (only recomputed when a gun is lost)
 			uint m=0u; uvec3 who=uvec3(0u);
 			for(int g=0;g<int(cfg2.x);g++){
@@ -150,6 +151,18 @@ void main(){
 				}
 			}
 			if(eyes>=4) m|=0x40000000u;
+			uint tall=0u; vec3 top=vec3(w.x,height(w)+2.5,w.y);      // the same for one twice as tall
+			for(int g=0;g<int(cfg2.x);g++){
+				vec3 e=gun[g*2].xyz; if(gun[g*2].w<0.5) continue; vec2 d=w-e.xz; float l=length(d); if(l>GUN_RANGE||abs(off(atan(d.x,-d.y)-gun[g*2+1].w))>gun[g*2+1].z) continue;
+				bool ok=true; float leaf=0.0; int N=int(l/2.0); for(int k=3;k<N;k++){ vec3 q=mix(e,top,float(k)/float(N)); leaf+=2.0*float(flags[ci(cell(q.xz))]); if(leaf>LEAF||height(q.xz)>q.y){ ok=false; break; } }
+				if(ok) tall++;
+			}
+			if(w.y<line_z(w.x)+8.0&&w.y>line_z(w.x)-RIFLE) for(int j=int(pc.frame%3u);j<int(cfg2.y);j+=3){
+				if(man[j].w<1.0) continue; vec3 e=man[j].xyz+vec3(0,1.35,0); float l=distance(w,e.xz); if(l>RIFLE) continue;
+				bool ok=true; float leaf=0.0; int N=int(l/1.5); for(int k=3;k<N;k++){ vec3 q=mix(e,top,float(k)/float(N)); leaf+=1.5*float(flags[ci(cell(q.xz))]); if(leaf>LEAF||height(q.xz)>q.y){ ok=false; break; } }
+				if(ok){ tall+=100u; break; }
+			}
+			vis[i+uint(4*GW*GH)]=tall;
 			if(abs(w.x)>NEXT) m|=0x80000000u;   // the neighbours' guns
 			vis[i]=m; vis[i+uint(GW*GH)]=who.x; vis[i+uint(2*GW*GH)]=who.y; vis[i+uint(3*GW*GH)]=who.z; if(pc.time<0.5) phi[i]=1e5; return;
 		}
@@ -249,12 +262,13 @@ void main(){
 		float ahead=dens(p+dir*2.5), sp=pace*(6.0+2.0*g.m.x)*clamp(1.35-ahead/26.0,0.12,1.0);
 		if(!strike) sp*=min(in_trench(p)?0.45:1.0,p.y>line(p.x,2)-45.0?hindered(p,here):1.0);      // climbing through a trench, or wire
 		vec2 want=dir*sp-grad*press*smoothstep(room,room+3.0,here);
+		float near=0.0; vec2 shove=vec2(0); for(int b=0;b<BIGS;b++) if(big[b].w>0.0){ vec2 e=p-big[b].xz; float l=length(e), r=ROOMY*(0.75+0.5*g.m.x)*(tight?1.0:0.6); if(l<r){ want=mix(want,e/max(l,0.05)*7.0,smoothstep(r,r*0.6,l)*(strike?0.0:1.0)); near=1.0; if(!strike&&l<r*0.62) shove+=e/max(l,0.05)*min(r*0.62-l,9.0*dt); } }
 		float wl=length(want); if(wl>8.5) want*=8.5/wl;
-		g.v.xz=mix(g.v.xz,want,1.0-exp(-6.0*dt)); vec2 np=p+g.v.xz*dt;
+		g.v.xz=mix(g.v.xz,want,1.0-exp(-6.0*dt)); vec2 np=p+g.v.xz*dt+shove;
 		np.x=clamp(np.x,-EDGE-4.0,EDGE+4.0);
-		if(state==-1.0&&!seen&&tight&&vis[ci(cell(np))]!=0u&&phi[ci(cell(np))]>phi[k]){ if(vis[ci(cell(vec2(np.x,p.y)))]==0u) np.y=p.y; else if(vis[ci(cell(vec2(p.x,np.y)))]==0u) np.x=p.x; else np=p; }   // keeps its head down: not jostled out of cover
+		if(state==-1.0&&near==0.0&&!seen&&tight&&vis[ci(cell(np))]!=0u&&phi[ci(cell(np))]>phi[k]){ if(vis[ci(cell(vec2(np.x,p.y)))]==0u) np.y=p.y; else if(vis[ci(cell(vec2(p.x,np.y)))]==0u) np.x=p.x; else np=p; }   // keeps its head down: not jostled out of cover
 		if(strike){ vec2 e=man[prey].xz-p; g.m.z=atan(e.x,e.y); g.v.y+=dt; if(g.v.y>BLOW){ g.v.y=0.0; atomicAdd(blows[prey],1u); } } else g.v.y=g.m.x*0.5*BLOW;
-		float pile=tight?0.0:clamp((here-9.0)*0.16,0.0,3.0)*fract(g.m.x*131.7);   // in cover nobody climbs on the others
+		float pile=tight||near>0.0?0.0:clamp((here-9.0)*0.16,0.0,3.0)*fract(g.m.x*131.7);   // in cover nobody climbs on the others
 		 g.p.y=mix(g.p.y,height(np)+pile,1.0-exp(-10.0*dt)); g.p.xz=np;
 		float yaw=atan(g.v.x,g.v.z), dy=mod(yaw-g.m.z+9.42478,6.28319)-3.14159; if(length(g.v.xz)>0.6&&!strike) g.m.z+=dy*(1.0-exp(-7.0*dt));
 		g.m.w+=dt*length(g.v.xz)*1.9/sc; bool dead=false; vec3 kick=vec3(0);
