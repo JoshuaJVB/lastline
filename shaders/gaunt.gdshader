@@ -32,7 +32,7 @@ void vertex(){
 		if(part>4.5&&part<6.5){ float s=part>5.5?1.0:-1.0; float r=(0.16*sin(ph+s*0.9)+0.75*rear-1.15*hit)*alive-dead*0.5; p=shoulder+rot(p-shoulder,r); spin+=r; VERTEX.x+=s*(0.12*rear-0.10*hit); }
 		else if(part>6.5&&part<8.5){ float r=(-tilt*0.7+0.08*sin(ph*2.0))-dead*0.4; if(part>7.5){ vec2 j=neck+vec2(0.12,-0.10); float o=-(0.10+0.25*fract(seed*13.0)+0.45*rear+0.2*hit); p=j+rot(p-j,o); spin+=o; } p=neck+rot(p-neck,r); spin+=r; VERTEX.x+=0.05*sin(ph+seed*9.0)*alive; }
 		else if(part>8.5&&part<9.5){ VERTEX.x+=along*along*0.34*sin(ph-along*2.2); p.y+=along*0.10*sin(ph*2.0-along*2.0)*alive; }
-		else if(part>10.5){ float r=0.05*sin(ph*2.0)*(1.0-stands)*alive+0.14*stands+0.30*kick-dead*0.7; vec2 j=shoulder; p=j+rot(p-j,r)+vec2(-0.09*kick,0.10*stands); spin+=r; }
+		else if(part>10.5){ float r=(-0.55+0.05*sin(ph*2.0))*(1.0-stands)*alive+0.04*stands+0.16*kick-dead*0.9; vec2 j=shoulder; p=j+rot(p-j,r)+vec2(-0.16*kick,0.0); spin+=r; }
 		else if(part>9.5){ float r=0.35*sin(ph*2.0+at.x*6.0)*alive; vec2 j=shoulder-vec2(0.0,0.22); p=j+rot(p-j,r); spin+=r; }
 		p=pivot+rot(p-pivot,tilt)+vec2(0.0,bob)+push; spin+=tilt;
 	}

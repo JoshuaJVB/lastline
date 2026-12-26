@@ -75,8 +75,8 @@ func _ready() -> void:
 					var pitch := lerpf(0.50, 0.85, clampf((d - 14.0) / 110.0, 0.0, 1.0)); cam.fov = 45.0; cam.basis = Basis(Vector3.RIGHT, -pitch); cam.position = cam.basis.z * d; pose(0.35, 6.5 if bug else 0.0, -0.4, 0.0, 1.0); await snap("%s_far%d" % [what, d])
 			"run":
 				look(Vector3(0, 1.3, -8.0 if bug else -5.0), Vector3(0, 1.25, 0), 38.0 if bug else 36.0)
-				for k in int(arg("n", "24")): pose(k / 30.0, float(arg("speed", "7" if bug else "3.2")), 0.0, 0.0, 0.0); await snap("%s_run_%02d" % [what, k])
+				for k in int(arg("n", "24")): pose(k / 30.0, float(arg("speed", "7" if bug else "3.2")), -1.0 if what == "gants" else 0.0, 0.0, 0.0); await snap("%s_run_%02d" % [what, k])
 			_:
 				var d := 8.0 if bug else 5.0; if names.size() == 1 or arg("near", "") != "": d *= float(arg("near", "0.4"))
-				look(Vector3(0, 1.75, -d), Vector3(0, 1.1, 0), 45.0); pose(0.35, 7.0 if bug and shot != "blow" else 0.0, {"blow": 0.6}.get(shot, 0.0), 1.0 if shot == "dead" else 0.0, 1.0 if shot == "close" else 0.0); await snap("%s_%s" % [what, shot])
+				look(Vector3(0, 1.75, -d), Vector3(0, 1.1, 0), 45.0); pose(0.35, 7.0 if bug and shot != "blow" else 0.0, {"blow": 0.6}.get(shot, -1.0 if what == "gants" else 0.0), 1.0 if shot == "dead" else 0.0, 1.0 if shot == "close" else 0.0); await snap("%s_%s" % [what, shot])
 	get_tree().quit()

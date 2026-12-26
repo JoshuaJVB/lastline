@@ -299,7 +299,7 @@ void main(){
 		if(dead){ g.p.w=2.0; g.v=vec4(kick,0); atomicAdd(killed,1u); atomicAdd(why[2+(g.h.x>=0.0?4:0)],1u); }
 		else if(np.y>END_Z){ g.p.w=0.0; a[i]=g; hide(i); return; }
 		else if(np.y>FIGHT_Z&&p.y<=FIGHT_Z) atomicAdd(leaked,1u);
-		put(i,g.p.xyz,roty(g.m.z)*mat3(sc,0,0,0,sc,0,0,0,sc),vec4(g.m.w,g.m.x,stand?min(g.v.y,2.0):strike?g.v.y/BLOW:state,gant?2.0:0.0));
+		put(i,g.p.xyz,roty(g.m.z)*mat3(sc,0,0,0,sc,0,0,0,sc),vec4(g.m.w,g.m.x,stand?min(g.v.y,2.0):strike?g.v.y/BLOW:gant?min(state,-1.0):state,gant?2.0:0.0));      // a termagant on the move is below 0 here, led or not: 0 and up means it aims
 	} else {
 		g.v.w+=dt; float gy=height(g.p.xz);
 		if(g.p.w==2.0){ g.v.y-=18.0*dt; g.p.xyz+=g.v.xyz*dt; if(g.p.y<gy+0.15&&g.v.y<0.0){ g.p.y=gy+0.15; g.p.w=3.0; g.v.w=0.0; } }
