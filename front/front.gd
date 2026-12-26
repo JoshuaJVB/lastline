@@ -32,7 +32,7 @@ func _ready() -> void:
 	plan = Defence.new(); plan.plan(land); var t2 := Time.get_ticks_msec(); land.show_ground(); land.show_trees(); _build(); took = Time.get_ticks_msec() - t; print("FRONT times land %d plan %d show %d ms" % [t1 - t, t2 - t1, took - (t2 - t)])
 	cam.ground = land.ground; cam.trench_z = func(x: float) -> float: return plan.z_at(0, x)
 	cam.far_out = 700.0; cam.rear = 880.0; cam.set_tactical(true); overview(); cam._place(1.0); cam.set_process(true); _overlay(); show_view(0); _battle()
-	help.text = "Left click a shell (test tool)   - / + smaller or bigger flood   J where the fighting is worst   V gun cover / mortars / off\nN another land   R again   L the two-trench test   Space pause   T speed   H hide text\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera\nTop right: men in each sector; the line under them is ammunition, red when short\nA sector turns from green to orange as its men lose their nerve"
+	help.text = "Left click a shell (test tool)   - / + smaller or bigger flood   J where the fighting is worst   V gun cover / mortars / off\nN another land   R again   L the two-trench test   Space pause   T speed   H hide text\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera\nTop right: men in each sector: point at a box to see that trench on the ground, click to go there; the line under them is ammunition, red when short\nA sector turns from green to orange as its men lose their nerve"
 	var tst := arg("test", ""); if tst != "": add_child((load("res://tests/%s.gd" % tst) as GDScript).new())
 
 func overview() -> void: cam.set_tactical(true); cam.focus = Vector3(0, 0, -140); cam.dist = 400.0; cam.turn = 0.0
@@ -114,9 +114,9 @@ func _overlay() -> void:
 var note := ""
 func _battle() -> void:
 	fight = Battle.new(); fight.gants = float(arg("gants", str(fight.gants))); fight.aims = float(arg("aims", str(fight.aims))); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.belt = float(arg("belt", "0")); fight.idle = arg("idle", "") != ""; fight.fear = arg("fear", "1") == "1"; fight.nervy = float(arg("nervy", "1")); fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
-	strip = Strip.new(fight); strip.set_anchors_preset(Control.PRESET_TOP_RIGHT); strip.position += Vector2(-352, 14); ui.add_child(strip)
+	strip = Strip.new(fight); strip.cam = cam; strip.set_anchors_preset(Control.PRESET_TOP_RIGHT); strip.position += Vector2(-352, 24); ui.add_child(strip)
 	fight.hive.ploy.dry = arg("ploy", "1") == "0"; fight.hive.ploy.next = float(arg("ploy_at", str(Ploy.FIRST_AT)))
-	news = _label(Control.PRESET_TOP_RIGHT, Vector2(-392, 122)); news.add_theme_font_size_override("font_size", 14)
+	news = _label(Control.PRESET_TOP_RIGHT, Vector2(-392, 132)); news.add_theme_font_size_override("font_size", 14)
 
 func _process(_d: float) -> void:
 	if fight == null: return
