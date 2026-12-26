@@ -14,6 +14,7 @@ var vis := PackedInt32Array()        # which guns see each 2 m cell
 var tall := PackedInt32Array()       # how many guns can hit a Warrior standing there, +100 if riflemen can
 var time := 0.0
 var spawn_p := 0.0
+var weight := 0.0                    # where the flood is thickest: whole metres + 1000, and behind the point what comes in elsewhere; 0 = it swells by itself
 var going := PackedFloat32Array()    # seconds into each brood's rush
 var cols := PackedVector4Array()     # see col in the shader
 var blasts: Array[Vector4] = []
@@ -72,7 +73,7 @@ func _mk(bytes: int, data := PackedByteArray()) -> RID:
 func step(dt: float) -> void:
 	time += dt; _frame += 1
 	var nr := mini(rays.size() / 2, 256); var nb := mini(blasts.size(), 32)
-	var a := PackedVector4Array([Vector4(spawn_p, gants, aims, 0), Vector4(guns.size() / 2, men.size(), nr, nb)])
+	var a := PackedVector4Array([Vector4(spawn_p, gants, aims, weight), Vector4(guns.size() / 2, men.size(), nr, nb)])
 	var pad := func(src: PackedVector4Array, size_: int) -> void: var b := src.slice(0, size_); b.resize(size_); a.append_array(b)
 	pad.call(PackedVector4Array(blasts), 32); pad.call(nodes, NODES); for k in NODES / 4: a.append(Vector4(going[k * 4], going[k * 4 + 1], going[k * 4 + 2], going[k * 4 + 3]))
 	pad.call(guns, 192); pad.call(men, MEN); pad.call(rays, 512); pad.call(cols, 226); pad.call(forts, 8); pad.call(want, NODES); pad.call(bigs, BIGS)

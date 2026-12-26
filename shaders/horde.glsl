@@ -15,7 +15,7 @@ layout(set=0,binding=5,std430) buffer Coarse { uint coarse[]; };
 layout(set=0,binding=6,std430) buffer Height { float hgt[]; };
 layout(set=0,binding=7,std430) buffer Vis { uint vis[]; };       // per 2 m cell: how many guns can hit a bug standing there (+ bit 30 men see it, bit 31 edge); then which guns: 0-31, 32-63, 64-95; then how many guns can hit a creature as tall as a Warrior, +100 if riflemen can
 layout(set=0,binding=8,std430) buffer In {
-	vec4 cfg;            // spawn chance, share of termagants, chance that a shot of theirs hits a man in a trench at 40 m
+	vec4 cfg;            // spawn chance, share of termagants, chance that a shot of theirs hits a man in a trench at 40 m, where the hive wants the flood thick (Horde.weight)
 	vec4 cfg2;           // guns, men, rays, blasts
 	vec4 blast[32];      // xyz, radius
 	vec4 node[16];       // the broods of the hive: x,z,radius,alive
@@ -59,6 +59,7 @@ const float STAND=32.0, STAND_TO=72.0;  // m from the trench where termagants st
 const float AHEAD=4.0, LATER=14.0;   // s: first a wave as wide as the branch stands, which draws the fire; the termagants move up in it, a little ahead; the charge at the stretch they keep down comes this much after (Overmind.LATER). Ours
 const float BLIND=16.0;          // m from the trench: up to here a termagant that sees nobody goes on
 const float TURN=19.0, NEAR_IT=40.0, MASS=220.0, PART=0.2;   // s: a party that only looks turns back; m before the trench it goes; m; share of a branch in an attack that only draws men in. Ours
+const float THICK=115.0;         // m, about half as wide as the thick part of the flood. Ours
 const float CHARGE=0.6;          // share of the others in that charge
 const uint DARTS=4096u; const float DART=80.0;   // drawn at once; m/s
 const float BLOW=0.9;            // s to wind up a blow
@@ -116,7 +117,7 @@ mat3 roty(float y){ float c=cos(y),s=sin(y); return mat3(c,0,-s, 0,1,0, s,0,c); 
 mat3 rotx(float y){ float c=cos(y),s=sin(y); return mat3(1,0,0, 0,c,s, 0,-s,c); }
 void spawn(inout Agent g, float z){
 	float u=0.0;
-	for(int k=0;k<12;k++){ u=(rnd()-0.5)*2.0*(NEXT+8.0); float w=0.5+0.5*sin(u*0.05+pc.time*0.11+2.0*sin(u*0.013-pc.time*0.05)); float s=0.5+0.5*sin(u*0.011+pc.time*0.021+1.7*sin(u*0.004-pc.time*0.013)); if(rnd()<(0.12+0.88*w*w)*(0.1+0.9*s*s)) break; }   // comes in streams, and in broad swells that drift along the front
+	for(int k=0;k<12;k++){ u=(rnd()-0.5)*2.0*(NEXT+8.0); float w=0.5+0.5*sin(u*0.05+pc.time*0.11+2.0*sin(u*0.013-pc.time*0.05)); float s=0.5+0.5*sin(u*0.011+pc.time*0.021+1.7*sin(u*0.004-pc.time*0.013)); s=0.1+0.9*s*s; if(cfg.w>0.0) s=mix(fract(cfg.w),1.0,exp(-pow((u-floor(cfg.w)+1000.0)/THICK,2.0))); if(rnd()<(0.12+0.88*w*w)*s) break; }   // comes in streams; thick where the hive wants it, or else in broad swells that drift along the front by themselves
 	float x=u, t=(rnd()-0.5)*0.22; g.p=vec4(x,height(vec2(x,z)),z,1.0); g.v=vec4(0,0,6,0); g.m.z=0.0; g.h=vec4(-1.0,0.0,sin(t),cos(t));
 	g.m.y=float(pcg(pcg(uint(int(floor((x+rnd()*7.0)/22.0)+64.0)))^uint(int(pc.time/3.0)*7919+int(z<SPAWN_Z+7.0)))%1000u)<cfg.y*1000.0?1.0:0.0;   // termagants come in broods of their own
 }

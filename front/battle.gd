@@ -158,9 +158,6 @@ func tell_crew(what: String, n: int, c: Garrison.Crew) -> void:
 func tell_brood(what: String, k: int, kind: int) -> void:
 	if clock - _told.get(what + str(k), -99.0) < 15.0: return
 	_told[what + str(k)] = clock; _say("Sector %d: " % (k + 1) + ("Warriors are in the trench" if what == "in" else "a brood of Warriors is dead, the bugs there are on their own" if kind == Overmind.GUN else "a brood of Warriors is dead"))
-## What the men see of a staged attack (front/ploy.gd).
-func tell_hive(what: String, k: int) -> void:
-	_say({"quiet": "Sectors %d and %d: the swarm has gone quiet" % [k + 1, k + 2], "probe": "Sector %d: a small party comes at the wire" % (k + 1), "through": "Sector %d: they are through, and turn along the trenches" % (k + 1), "help": "Sector %d calls up a resting squad" % (k + 1)}[what])
 ## A shot of the hive's on its way, and where it bursts: something wet and heavy, not light.
 func spit(o: Vector3, to: Vector3, secs: float) -> void:
 	for i in 6:      # the lump, then five drops strung out behind it, each smaller

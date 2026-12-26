@@ -596,7 +596,6 @@ func _help(k: int, l: int, want: int) -> void:
 			if here.size() > (1 if d == l + 1 else 0): t = here[0]; break
 	if t < 0 or want < 2: return
 	var rests := teams[t].resting; asked[k] = clock; var n := _up(t, l, k, HOLD); helped.append([clock, k, t, rests, n])
-	if rests and n > 3 and battle.hive.ploy.holds(battle.hive.ploy.a) and k == battle.hive.ploy.side: battle.tell_hive("help", k)
 
 func _forward(k: int) -> void:
 	var l := held[k] - 1

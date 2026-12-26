@@ -5,6 +5,9 @@ render_mode cull_back, diffuse_burley;
 varying vec3 at; varying vec3 mul; varying vec4 over; varying vec3 ax; varying vec3 ay; varying vec3 az;
 uniform sampler2D skin : source_color, filter_linear_mipmap; uniform sampler2D dirs : filter_linear_mipmap;
 uniform float tint=1.0;
+uniform float clear=0.85;        // from far off the living stand out from the ground: how much of the haze they are spared, and the colour they take on there
+uniform vec4 far_col : source_color=vec4(0.16,0.05,0.20,0.85);
+varying float live;
 uniform vec2 rig[8];            // side view (forward, up): hip, knee, hock, toe of the front pair, then the hind pair
 uniform float reach=0.5;        // m a foot travels on the ground, half of it
 uniform vec2 shoulder; uniform vec2 neck; uniform float lift; uniform bool gun=false;      // gun: a termagant; INSTANCE_CUSTOM.z >= 0 while it stands and shoots = s since its last shot
@@ -15,7 +18,7 @@ void vertex(){
 	float ph=INSTANCE_CUSTOM.x, seed=INSTANCE_CUSTOM.y, dead=INSTANCE_CUSTOM.w, alive=1.0-dead, at_=gun?0.0:max(INSTANCE_CUSTOM.z,0.0), stands=gun?step(0.0,INSTANCE_CUSTOM.z)*alive:0.0, kick=stands*exp(-7.0*max(INSTANCE_CUSTOM.z,0.0));
 	float led=step(INSTANCE_CUSTOM.z,-0.5)*step(-1.5,INSTANCE_CUSTOM.z)*alive, shock=step(INSTANCE_CUSTOM.z,-1.5)*alive;
 	float rear=smoothstep(0.0,0.6,at_)*(1.0-smoothstep(0.78,0.9,at_)), hit=smoothstep(0.78,0.95,at_), part=UV2.x, along=mod(UV2.y,4.0), flip=UV2.y>3.5?-1.0:1.0, spin=0.0;
-	at=VERTEX; vec2 p=VERTEX.zy, nn=NORMAL.zy;
+	live=alive; at=VERTEX; vec2 p=VERTEX.zy, nn=NORMAL.zy;
 	float bob=(0.05*cos(ph*2.0)-0.05)*alive, tilt=(0.07*sin(ph*2.0+0.6)+0.30*rear-0.28*hit)*alive; vec2 pivot=vec2(-0.2,lift), push=vec2(-0.16*rear+0.42*hit,0.0)*alive+vec2(-0.10*kick,-0.10*stands); tilt+=0.10*kick-0.06*stands;
 	if(part>0.5&&part<4.5){
 		int q=int(part-0.5), b=(q/2)*4; vec2 H=rig[b], K=rig[b+1], F=rig[b+2], T=rig[b+3]; float side=float(q&1), c=fract(ph/6.28318+(b==0?0.52:0.0)+side*(rig[0]==vec2(0.0)?0.5:0.22)+seed*7.0);
@@ -47,5 +50,7 @@ void vertex(){
 void fragment(){
 	vec4 s=texture(skin,UV); vec3 d=texture(dirs,UV).xyz*2.0-1.0;      // colour + gloss; which way the detailed shape faced, turned along with its part
 	NORMAL=normalize(ax*d.x+ay*d.y+az*d.z);
-	ALBEDO=mix(s.rgb*mul,over.rgb,over.a); ROUGHNESS=1.0-0.75*s.a; SPECULAR=0.4;
+	float d_=length(VERTEX), off=smoothstep(90.0,330.0,d_)*live; ALBEDO=mix(mix(s.rgb*mul,over.rgb,over.a),far_col.rgb,far_col.a*off);
+	FOG=vec4(0.180,0.089,0.051,(1.0-exp(-0.0012*d_))*(1.0-clear*off));      // the haze of scripts/main.gd, its colour in linear light
+	 ROUGHNESS=1.0-0.75*s.a; SPECULAR=0.4;
 }
