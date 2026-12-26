@@ -12,7 +12,7 @@ var _t := 0.0
 const M := Garrison.MAX
 const GUARD := "krieg"     # the men: krieg or cadian (front/art.gd); --guard=plain shows the old ones
 const BUG := "hive"
-const GANT := "a"                # which termagant: see Art.GANTS
+const GANT := "b"                # which termagant: see Art.GANTS
 const WORKS := "bbb"         # machine gun, mortar, field gun of art/works.py; --works=plain shows the old blocks
 var works: Works
 const LEADERS := "mixed"     # the Warriors of art/warrior.py: blades, gun, claws or mixed; --warrior=gun: all look like that
