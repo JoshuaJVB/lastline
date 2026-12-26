@@ -35,6 +35,7 @@ var looks: Looks
 var _heap: MultiMesh             # crates at the forward dumps and beside the guns: as many as there are
 var _heaps: Array[Transform3D] = []
 var _tr: MultiMesh
+const SPITS := 1440              # lumps and drops in the air at once
 var _sp: MultiMesh               # what the hive shoots
 var _si := 0
 var _bl: MultiMesh
@@ -65,7 +66,7 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 	var away := Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(0, -80, 0))
 	for i in 1200: _dead.set_instance_transform(i, away)
 	for i in 1500: _tr.set_instance_custom_data(i, Color(-100, 1, 0, 0))
-	_sp = _multi(_glob(), 240, "res://shaders/spit.gdshader"); for i in 240: _sp.set_instance_custom_data(i, Color(-100, 1, 0, 0))
+	_sp = _multi(_glob(), SPITS, "res://shaders/spit.gdshader"); (get_child(-1) as MultiMeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; for i in SPITS: _sp.set_instance_custom_data(i, Color(-100, 1, 0, 0))
 	for i in 160: _bl.set_instance_custom_data(i, Color(-1000, 0, 0, 1))
 	for i in 8: var o := OmniLight3D.new(); o.light_color = Color(1.0, 0.55, 0.2); o.omni_range = 30; o.light_energy = 0; add_child(o); _light.append(o)
 	var iron := StandardMaterial3D.new(); iron.albedo_color = Color(0.05, 0.05, 0.055); iron.roughness = 0.4; iron.metallic = 0.6
@@ -157,7 +158,9 @@ func tell_brood(what: String, k: int, kind: int) -> void:
 	_told[what + str(k)] = clock; _say("Sector %d: " % (k + 1) + ("Warriors are in the trench" if what == "in" else "a brood of Warriors is dead, the bugs there are on their own" if kind == Overmind.GUN else "a brood of Warriors is dead"))
 ## A shot of the hive's on its way, and where it bursts: something wet and heavy, not light.
 func spit(o: Vector3, to: Vector3, secs: float) -> void:
-	_sp.set_instance_transform(_si, Transform3D(Basis(to - o, Vector3.UP, Vector3.BACK), o)); _sp.set_instance_custom_data(_si, Color(clock, maxf(secs, 0.03), rng.randf(), 0)); _si = (_si + 1) % 240
+	for i in 6:      # the lump, then five drops strung out behind it, each smaller
+		var off := Vector3(rng.randf() - 0.5, rng.randf() - 0.7, rng.randf() - 0.5) * 0.5 * i
+		_sp.set_instance_transform(_si, Transform3D(Basis(to - o, Vector3.UP, Vector3.BACK), o + off)); _sp.set_instance_custom_data(_si, Color(clock + 0.024 * i, maxf(secs, 0.03), rng.randf(), 0.0 if i == 0 else 0.25 + 0.1 * i)); _si = (_si + 1) % SPITS
 ## Pointed in front, a tail behind; 1 m along x, the shader sets the size.
 static func _glob() -> ArrayMesh:
 	var s := SurfaceTool.new(); s.begin(Mesh.PRIMITIVE_TRIANGLES); var ring := [[0.0, 0.0], [0.45, 0.35], [0.78, 1.0], [0.94, 0.7], [1.0, 0.0]]

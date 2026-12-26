@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, skip_vertex_transform, shadows_disabled;
-uniform float t;
+uniform float t; uniform int look=0;  // of the hive's bursts, as in spit.gdshader
 varying vec4 d; varying vec2 q;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
@@ -27,7 +27,7 @@ void fragment(){
 		float r=length(p*vec2(1.25,0.95)); float m=smoothstep(1.0,0.35,r+(1.0-f)*0.55);
 		float hot=smoothstep(0.28,0.0,e)+smoothstep(0.6,0.1,e)*f*0.5;
 		ALBEDO=mix(mix(vec3(0.05,0.04,0.035),vec3(0.13,0.10,0.08),f),vec3(6.0,2.4,0.6),clamp(hot*smoothstep(0.9,0.2,r),0.0,1.0));
-		if(d.y>=2.0) { ALBEDO=mix(vec3(0.004,0.0035,0.003),vec3(0.018,0.016,0.011),f); m*=smoothstep(0.30,0.62,f); }  // linear light: these are near black on screen
+		if(d.y>=2.0) { ALBEDO=mix(vec3(0.004,0.0035,0.003),look==1?vec3(0.16,0.12,0.075):look==2?vec3(0.085,0.10,0.018):look==3?vec3(0.13,0.03,0.035):vec3(0.018,0.016,0.011),f); m*=smoothstep(0.30,0.62,f); }  // linear light: these are near black on screen
 		ALPHA=clamp(m*(1.0-smoothstep(0.35,1.0,d.x)),0.0,1.0);
 	}
 }
