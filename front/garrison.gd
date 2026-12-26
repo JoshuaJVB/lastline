@@ -38,6 +38,15 @@ const LEAN := 5                 # a squad this small goes back whatever happens
 const DART := 3.5                # blows a termagant's shot is worth: three hits and he is down. Ours
 const DARTED := 0.7               # chance that one going close past makes him duck, for DART_LOW s. Ours
 const DART_LOW := 1.1
+# Fire builds up on a stretch of trench: every shot that comes close heats 8 m of it, and half as much the 8 m to either side. All ours.
+const FADES := 5.0               # s in which it falls to a third
+const FEW := 1.0                 # a few stray shots: no more than a man ducking
+const HEAVY := 4.5               # steady fire: pinned down altogether
+const HELD_LOW := 2.2            # s longer he stays down there
+const BURSTS := 1.5              # what a shot of a Warrior's counts, a termagant's 1
+const GO_DOWN := 1.0             # chance a second that a man on a stretch under steady fire goes down before one comes close to him
+const UP_AT := 12.0              # m: with one this near he gets up and fights, whatever is flying
+const PINNED := 0.015            # nerve a second it costs a squad to lie under steady fire
 const LIMP := 3.0               # blows left (of 10) at which a man goes back to have it seen to
 const HEAL := 30.0
 const LIES := 110.0              # s a man lives who cannot walk, unless he is fetched
@@ -86,6 +95,8 @@ var team := PackedInt32Array()   # squad of each man, -1 = none
 var homes := PackedInt32Array()  # which squad each resting place belongs to
 var takes := PackedInt32Array()  # the post a man on his way up will take over from somebody
 var bitten := PackedFloat32Array()   # when he was last hurt
+var heat := PackedFloat32Array()     # fire coming in, per line and 8 m
+var lay := [0.0, 0.0]                # seconds men have kept their heads down; of those, on a stretch under steady fire
 var ducks := PackedFloat32Array()    # until when he keeps his head down: he does not shoot, or badly
 var hands: Array[Hand] = []
 var laden := PackedByteArray()
@@ -161,6 +172,7 @@ static func mid(k: int) -> float: return -Defence.HALF + (k + 0.5) * Defence.HAL
 func setup(b: Battle, l: Land, p: Defence) -> void:
 	battle = b; land = l; plan = p; rng.seed = 99
 	held.resize(SECS); fell.resize(SECS); push.resize(SECS); asked.resize(SECS); swamped.resize(SECS); fell.fill(-99.0); push.fill(-1.0); asked.fill(-99.0)
+	heat.resize(LINES * 113)
 	for a: Variant in [pos, hp, state, why, post, took, owed, cool, wait, walked, yaw, team, takes, bitten, ducks, crew_of, _pelt, _whizz]: a.resize(MAX)
 	laden.resize(MAX); post.fill(-1); team.fill(-1); crew_of.fill(-1); takes.fill(-1); homes.resize(plan.reserve.size() / 10); homes.fill(-1); tents.resize(plan.camp.size()); tents.fill(-1); ammo.resize(plan.guns.size()); ammo.fill(belt); empty.resize(plan.guns.size()); dry.resize(plan.guns.size()); spent.resize(plan.guns.size()); way.resize(MAX)
 	for g in plan.guns: gun_yaw.append(g.yaw); gun_want.append(g.yaw); gun_cool.append(0.0); crewed.append(0)
@@ -442,10 +454,11 @@ func _nerves() -> void:
 		var h: int = held[e.sec]; var on := 0; for i in e.men: on += int(state[i] == POST and post[i] >= 0)
 		var near: int = bugs[e.line][e.sec] if not e.resting and on * 2 >= e.men.size() else 0      # on the way there they see nothing yet
 		var clawed: int = battle.hive.near(pos[e.men[0]], 28.0) if near > 0 else 0
-		if near <= 3 and clawed == 0: e.nerve = minf(e.nerve + 0.5 * CALMS * (2.0 if e.resting else 1.0), 1.0)
+		var under := pinned(e.men[0]); if under > 0.7 and e.men.size() >= 3: battle.tell_nerve("pinned", e.sec)
+		if near <= 3 and clawed == 0 and under < 0.3: e.nerve = minf(e.nerve + 0.5 * CALMS * (2.0 if e.resting else 1.0), 1.0)
 		else:
 			var fort := posts[post[e.men[0]]].fort if post[e.men[0]] >= 0 else -1
-			var worse := minf(float(near) / maxi(men_of(e.line, e.sec).size(), 1), 4.0) * PER_BUG + mini(clawed, 3) * CLAWED
+			var worse := minf(float(near) / maxi(men_of(e.line, e.sec).size(), 1), 4.0) * PER_BUG + mini(clawed, 3) * CLAWED + under * PINNED
 			if (cut[fort] == 1 if fort >= 0 else (e.sec == 0 or held[e.sec - 1] > e.line) and (e.sec == SECS - 1 or held[e.sec + 1] > e.line)): worse += ALONE
 			for o: int in by[e.line][e.sec]: if posts[o].gun >= 0 and empty[posts[o].gun] == 1: worse += ALONE; break
 			e.nerve -= 0.5 * nervy * worse * (1.3 if e.tired > WORN else 1.0) / e.grit
@@ -868,30 +881,33 @@ func step(dt: float) -> void:
 	if tick <= 0.0 and _next >= PARTS: tick += 0.5; _next = 0
 	var upto := PARTS if tick <= 0.0 else mini(int((0.5 - tick) / 0.4 * PARTS) + 1, PARTS)
 	while _next < upto: _part_of(_next); _next += 1
+	var cooler := exp(-dt / FADES); for k in heat.size(): heat[k] *= cooler
 	_carry(dt); hz.men.clear(); var crew := PackedByteArray(); crew.resize(crewed.size()); var seen := hz.targets
 	for i in MAX:
 		if state[i] == NONE or state[i] >= DOWN: hz.men.append(Vector4(0, -90, 0, 0)); continue
 		var b := blow[i]
 		if b > took[i]: owed[i] = minf(owed[i] + b - took[i], 4.0); took[i] = b
 		if whizz[i] > _whizz[i]:
-			if state[i] == POST and rng.randf() < DARTED: ducks[i] = maxf(ducks[i], clock + DART_LOW); did["ducked"] += 1
+			if state[i] == POST: _heat(i, whizz[i] - _whizz[i]); var p := pinned(i); if rng.randf() < lerpf(DARTED, 1.0, p): ducks[i] = maxf(ducks[i], clock + DART_LOW + HELD_LOW * p); did["ducked"] += 1
 			_whizz[i] = whizz[i]
 		if pelt[i] > _pelt[i]:
 			var hits := pelt[i] - _pelt[i]; _pelt[i] = pelt[i]; if ducks[i] > clock and rng.randf() < 0.5: hits = 0      # half of it goes over a man who is down
-			if hits > 0: hp[i] -= hits * DART; bitten[i] = clock; ducks[i] = maxf(ducks[i], clock + DART_LOW)
+			if hits > 0: hp[i] -= hits * DART; bitten[i] = clock; _heat(i, 1.0); ducks[i] = maxf(ducks[i], clock + DART_LOW + HELD_LOW * pinned(i))
 			if hits > 0 and hp[i] <= 0.0: did["shot by termagants"] += 1; _fall(i); if state[i] != GO: hz.men.append(Vector4(0, -90, 0, 0)); continue
 		if owed[i] > 0.0:
 			var hit := minf(owed[i], 4.0 * dt); owed[i] -= hit; hp[i] -= hit; bitten[i] = clock
 			if hp[i] <= 0.0: _fall(i); if state[i] != GO: hz.men.append(Vector4(0, -90, 0, 0)); continue
 		var g := posts[post[i]].gun if state[i] == POST and post[i] >= 0 else -1
 		if state[i] == GO: _go(i, dt)
+		if (i + battle.steps) % 10 == 0 and ducks[i] <= clock and rng.randf() < pinned(i) * GO_DOWN * dt * 10.0: ducks[i] = clock + DART_LOW + rng.randf() * HELD_LOW
+		var low := head_down(i); var under := pinned(i) if low else 0.0; if low: lay[0] += dt; lay[1] += dt * float(under > 0.5)
 		if g >= 0 and carry[g] > 0.0: hz.men.append(Vector4(pos[i].x, pos[i].y, pos[i].z, 0.5)); continue
 		if g >= 0 and ammo[g] <= 0.0: dry[g] += dt; g = -1
-		if g >= 0: crew[g] = 1; _gun(g, seen[i], dt * (0.5 if ducks[i] > clock else 1.0), (2.0 if shaken(i) else 1.0) * (2.5 if ducks[i] > clock else 1.0))
+		if g >= 0: crew[g] = 1; _gun(g, seen[i], dt * (lerpf(0.5, 0.25, under) if low else 1.0), (2.0 if shaken(i) else 1.0) * (lerpf(2.5, 4.0, under) if low else 1.0))
 		elif crew_of[i] >= 0 and not (crews[crew_of[i]].fight and state[i] == POST): hz.men.append(Vector4(pos[i].x, pos[i].y, pos[i].z, 0.5)); continue      # at his gun: he looks after that, not at the enemy
 		elif (state[i] == POST and why[i] != HURT and why[i] != FEAR) or why[i] == FORWARD:
 			cool[i] -= dt
-			if cool[i] <= 0.0 and ducks[i] <= clock: _rifle(i, seen[i])
+			if cool[i] <= 0.0 and not low: _rifle(i, seen[i])
 		hz.men.append(Vector4(pos[i].x, pos[i].y, pos[i].z, 2.0 + g if g >= 0 else (0.5 if state[i] == GO and why[i] != FORWARD else 1.0)))
 	if crew != crewed: crewed = crew; hz.guns_changed = true
 	hz.guns.clear()
@@ -908,12 +924,24 @@ func hurt(i: int, d: float) -> bool:
 	if state[i] != POST and state[i] != GO: return false
 	hp[i] -= d; bitten[i] = clock; if hp[i] > 0.0: return false
 	_fall(i); return true
+## Fire coming in where he stands.
+func _bay(i: int) -> int: return posts[post[i]].line * 113 + clampi(int((pos[i].x + 450.0) / 8.0), 0, 112) if state[i] == POST and post[i] >= 0 else -1
+func _heat(i: int, n: float) -> void:
+	var k := _bay(i); if k < 0: return
+	heat[k] += n; if k % 113 > 0: heat[k - 1] += n * 0.5
+	if k % 113 < 112: heat[k + 1] += n * 0.5
+## 0 a stray shot or none, 1 steady fire: nobody can look over the edge there.
+func pinned(i: int) -> float: var k := _bay(i); return smoothstep(FEW, HEAVY, heat[k]) if k >= 0 else 0.0
+func head_down(i: int) -> bool:
+	if ducks[i] <= clock or state[i] != POST: return false
+	var t := battle.horde.targets[i]; return t.w < 0.5 or Vector2(t.x - pos[i].x, t.z - pos[i].z).length() > UP_AT
 ## Something bursts there: heads down. How many.
 func duck(at: Vector3, r: float, secs: float) -> int:
 	var t := 0
 	for i in MAX:
 		if state[i] != POST or absf(pos[i].x - at.x) > r or pos[i].distance_to(at) > r: continue
-		ducks[i] = clock + secs * rng.randf_range(0.7, 1.3); t += 1
+		if t == 0: _heat(i, BURSTS)
+		ducks[i] = maxf(ducks[i], clock + secs * rng.randf_range(0.7, 1.3) + HELD_LOW * pinned(i)); t += 1
 		if team[i] >= 0 and fear: var e := teams[team[i]]; e.nerve = maxf(e.nerve - nervy * SHOT_AT / e.grit, minf(e.nerve, 0.05))
 	return t
 

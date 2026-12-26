@@ -25,7 +25,7 @@ layout(set=0,binding=8,std430) buffer In {
 	Ray ray[256];
 	vec4 col[226];       // every 8 m of x, two each: z of the five lines, z of the one still held
 	vec4 fort[8];        // strongpoints: x,z, radius of the trench round it, men in it
-	vec4 want[16];       // per brood, for its rush: x,z, 0 the trench as it stands / 1 storm the strongpoint there / 2 slip through there, m to either side
+	vec4 want[16];       // per brood, for its rush: x,z, 0 the trench as it stands / 1 storm the strongpoint there / 2 slip through there / 3 pin that stretch down, then charge it, m to either side
 	vec4 big[48];        // the big creatures, one by one: xyz, how tall (0 = not there)
 };
 layout(set=0,binding=9,std430) buffer Out { uint ready, alive, killed, leaked, shock, corpses, pad0, pad1; uint waiting[16], led[16]; uint why[8]; uint blows[1536]; uint best[256]; uint bigat[256]; uint aim[1536]; vec4 tpos[1536]; uint pelt[1536]; uint whizz[1536]; uint gants, darts, standing, pad2; };   // why: deaths by machine gun, rifle, shell; +4 for led bugs | aim: nearest bug each man can see, or n + which big creature | pelt, whizz: termagants' shots that hit each man, and that went close past him | bigat: per ray, cm to the first big creature, then which
@@ -56,6 +56,9 @@ const float BIG_GUN=0.55, BIG_RIFLE=0.75;   // a big creature looks this much ne
 const float SPIT=82.0;           // m a termagant shoots: fleshborer 18" to the lasgun's 24" (Wahapedia), and our lasguns do 110 m
 const float SPIT_EVERY=3.0;      // s, ours
 const float STAND=32.0, STAND_TO=72.0;  // m from the trench where termagants stop in a rush, each at its own; sooner where few machine guns reach. Ours
+const float AHEAD=4.0, LATER=14.0;   // s: first a wave as wide as the branch stands, which draws the fire; the termagants move up in it, a little ahead; the charge at the stretch they keep down comes this much after (Overmind.LATER). Ours
+const float BLIND=16.0;          // m from the trench: up to here a termagant that sees nobody goes on
+const float CHARGE=0.6;          // share of the others in that charge
 const uint DARTS=4096u; const float DART=80.0;   // drawn at once; m/s
 const float BLOW=0.9;            // s to wind up a blow
 
@@ -91,9 +94,9 @@ float dens(vec2 p){
 	return mix(mix(float(fine[ci(i)]),float(fine[ci(i+ivec2(1,0))]),f.x),mix(float(fine[ci(i+ivec2(0,1))]),float(fine[ci(i+ivec2(1,1))]),f.x),f.y);
 }
 // A termagant looks for a man it can see from there and shoots at him. False: nobody.
-bool spit(vec3 p, uint i){
-	int who=-1; float pd=1e9; vec3 e=p+vec3(0,1.1,0);
-	for(int j=0;j<int(cfg2.y);j++) if(man[j].w>0.0){ float l=distance(p.xz,man[j].xz); if(l>SPIT) continue; l*=0.4+rnd(); if(l<pd){ pd=l; who=j; } }
+bool spit(vec3 p, uint i, vec4 at){      // at: the stretch the hive wants kept down, if any
+	int who=-1; float pd=1e9; vec3 e=p+vec3(0,1.1,0); bool told=at.z==3.0&&rnd()<0.75;      // now and then at whoever it sees, else some would never get a shot off
+	for(int j=0;j<int(cfg2.y);j++) if(man[j].w>0.0){ float l=distance(p.xz,man[j].xz); if(l>SPIT) continue; l*=0.4+rnd(); if(told&&abs(man[j].x-at.x)<at.w) l*=0.3; if(l<pd){ pd=l; who=j; } }
 	if(who<0) return false; vec3 t=man[who].xyz+vec3(0,1.3,0); float l=distance(e.xz,t.xz), leaf=0.0; int N=int(l/1.5)+1;
 	for(int k=1;k<N;k++){ vec3 q=mix(e,t,float(k)/float(N)); leaf+=1.5*float(flags[ci(cell(q.xz))]); if(leaf>LEAF||(distance(q.xz,t.xz)>5.0&&height(q.xz)>q.y)) return false; }   // like the men: they look over the edge in front of them
 	vec3 to=t; if(rnd()<cfg.z*clamp(40.0/max(l,10.0),0.4,2.0)) atomicAdd(pelt[who],1u); else { float a=rnd()*6.28319, r=0.5+l*0.045*sqrt(rnd()); to+=vec3(cos(a)*r,sin(a)*r*0.5,sin(a)*r*0.4); if(r<1.6) atomicAdd(whizz[who],1u); }
@@ -258,8 +261,8 @@ void main(){
 			float l=distance(p,man[j].xz); if(l>(gant?4.0:16.0)) continue; if(l<1.7) l-=50.0; else if(q>=0) l+=1.2*float(fine[ci(cell(man[j].xz))])-(man[j].w>1.5?6.0:0.0); if(l<pd){ pd=l; prey=j; } }
 		if(prey>=0){ vec2 e=man[prey].xz-p; float l=length(e); dir=e/max(l,0.05); press=0.15; strike=l<1.7; if(strike) pace=0.05; }
 		else if(q>=0){
-			atomicAdd(led[q],1u); state=-1.0; float into=going[q/4][q%4]; vec2 over=vec2(clamp(node[q].x+(fract(g.m.x*71.3)-0.5)*1.9*node[q].z,p.x-38.0,p.x+38.0),0.0); over.y=line_z(over.x); int wish=into>0.0?int(want[q].z):0; float an=fract(g.m.x*71.3)*6.28319;
-				if(wish==1) over=want[q].xy+vec2(cos(an),sin(an))*11.0; else if(wish==2) over=vec2(want[q].x+(fract(g.m.x*71.3)-0.5)*2.0*want[q].w,line_z(want[q].x)); over-=p; float ol=length(over);
+			atomicAdd(led[q],1u); state=-1.0; float into=going[q/4][q%4]; vec2 over=vec2(clamp(node[q].x+(fract(g.m.x*71.3)-0.5)*1.9*node[q].z,p.x-38.0,p.x+38.0),0.0); over.y=line_z(over.x); int wish=into>0.0?int(want[q].z):0; bool late=wish==3&&!gant&&fract(g.m.x*191.3)<CHARGE&&abs(p.x-want[q].x)<110.0; if(wish==3) into+=gant?AHEAD:late?-LATER:0.0; float an=fract(g.m.x*71.3)*6.28319;
+				if(wish==1) over=want[q].xy+vec2(cos(an),sin(an))*11.0; else if(wish==2) over=vec2(want[q].x+(fract(g.m.x*71.3)-0.5)*2.0*want[q].w,line_z(want[q].x)); else if(late||(wish==3&&gant&&abs(p.x-want[q].x)<110.0)){ over.x=want[q].x+(fract(g.m.x*71.3)-0.5)*want[q].w*(gant?3.0:2.0); over.y=line_z(over.x); } over-=p; float ol=length(over);
 			bool rush=into>0.0&&ol<RUSH_FROM&&ol>RUSH_FROM-7.6*into;   // over the top, fanned out along the trench; the furthest start first, so all arrive together
 			ivec2 jc=cell(p+(vec2(g.m.x,fract(g.m.x*57.3))-0.5)*2.4); float h0=phi[ci(jc)]; dir=vec2(0,0.001); tight=!rush&&to_line>-3.0;
 			for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; float d=h0-phi[ci(jc+ivec2(x,y))]; if(d>0.0&&d<9e4) dir+=normalize(vec2(x,y))*d*d; }
@@ -279,7 +282,8 @@ void main(){
 		}
 		if(gant&&prey<0&&g.h.y<=0.0&&!tight){   // termagants do not run in with the others: they stop where they can see the men, best where few machine guns see them, and shoot
 			float own=mix(STAND,STAND_TO,fract(g.m.x*43.7)), z=q>=0&&int(want[q].z)==1&&going[q/4][q%4]>0.0?distance(p,want[q].xy)-12.0:to_line;
-			stand=z>2.0&&(z<own||(z<SPIT-6.0&&(vis[k]&0x40000000u)!=0u&&(vis[k]&127u)<=2u)); if(stand){ pace=0.03; press=0.6; room=2.0; g.v.w-=dt; atomicAdd(standing,1u); g.v.y+=dt; if(g.v.w<=0.0){ bool hit=spit(g.p.xyz,i); g.v.w=hit?SPIT_EVERY*(0.7+0.6*rnd()):0.8; if(hit) g.v.y=0.0; } float turn=off(atan(dir.x,dir.y)-g.m.z); g.m.z+=turn*(1.0-exp(-5.0*dt)); }
+			bool sees=(vis[k]&0x40000000u)!=0u; stand=z>2.0&&(g.v.y>=0.0||z<BLIND)&&(sees?z<own||(z<SPIT-6.0&&(vis[k]&127u)<=2u):z<BLIND); if(stand){ pace=0.03; press=0.6; room=2.0; g.v.w-=dt; atomicAdd(standing,1u); g.v.y+=dt; if(g.v.w<=0.0){ bool hit=spit(g.p.xyz,i,q>=0&&going[q/4][q%4]>0.0?want[q]:vec4(0)); g.v.w=hit?SPIT_EVERY*(0.7+0.6*rnd()):0.8; g.v.y=hit?0.0:-0.9; }      // nobody to be hit from here: a few metres further on, then another look
+				 float turn=off(atan(dir.x,dir.y)-g.m.z); g.m.z+=turn*(1.0-exp(-5.0*dt)); }
 		}
 		float wob=sin(pc.time*(0.5+g.m.x)+g.m.x*90.0)*0.25; if(!strike) dir=normalize(dir+vec2(-dir.y,dir.x)*wob+vec2(0,1e-5));
 		float ahead=dens(p+dir*2.5), sp=pace*(6.0+2.0*g.m.x)*clamp(1.35-ahead/26.0,0.12,1.0);
@@ -290,7 +294,7 @@ void main(){
 		g.v.xz=mix(g.v.xz,want,1.0-exp(-6.0*dt)); vec2 np=p+g.v.xz*dt+shove;
 		np.x=clamp(np.x,-EDGE-4.0,EDGE+4.0);
 		if(state==-1.0&&near==0.0&&!seen&&tight&&vis[ci(cell(np))]!=0u&&phi[ci(cell(np))]>phi[k]){ if(vis[ci(cell(vec2(np.x,p.y)))]==0u) np.y=p.y; else if(vis[ci(cell(vec2(p.x,np.y)))]==0u) np.x=p.x; else np=p; }   // keeps its head down: not jostled out of cover
-		if(strike){ vec2 e=man[prey].xz-p; g.m.z=atan(e.x,e.y); g.v.y+=dt; if(g.v.y>BLOW){ g.v.y=0.0; atomicAdd(blows[prey],1u); } } else if(!stand) g.v.y=g.m.x*0.5*BLOW;
+		if(strike){ vec2 e=man[prey].xz-p; g.m.z=atan(e.x,e.y); g.v.y+=dt; if(g.v.y>BLOW){ g.v.y=0.0; atomicAdd(blows[prey],1u); } } else if(gant&&g.v.y<0.0&&!stand) g.v.y=min(g.v.y+dt,0.0); else if(!stand) g.v.y=g.m.x*0.5*BLOW;
 		float pile=tight||near>0.0?0.0:clamp((here-9.0)*0.16,0.0,3.0)*fract(g.m.x*131.7);   // in cover nobody climbs on the others
 		 g.p.y=mix(g.p.y,height(np)+pile,1.0-exp(-10.0*dt)); g.p.xz=np;
 		float yaw=atan(g.v.x,g.v.z), dy=mod(yaw-g.m.z+9.42478,6.28319)-3.14159; if(length(g.v.xz)>0.6&&!strike) g.m.z+=dy*(1.0-exp(-7.0*dt));
@@ -299,7 +303,7 @@ void main(){
 		if(dead){ g.p.w=2.0; g.v=vec4(kick,0); atomicAdd(killed,1u); atomicAdd(why[2+(g.h.x>=0.0?4:0)],1u); }
 		else if(np.y>END_Z){ g.p.w=0.0; a[i]=g; hide(i); return; }
 		else if(np.y>FIGHT_Z&&p.y<=FIGHT_Z) atomicAdd(leaked,1u);
-		put(i,g.p.xyz,roty(g.m.z)*mat3(sc,0,0,0,sc,0,0,0,sc),vec4(g.m.w,g.m.x,stand?min(g.v.y,2.0):strike?g.v.y/BLOW:gant?min(state,-1.0):state,gant?2.0:0.0));      // a termagant on the move is below 0 here, led or not: 0 and up means it aims
+		put(i,g.p.xyz,roty(g.m.z)*mat3(sc,0,0,0,sc,0,0,0,sc),vec4(g.m.w,g.m.x,stand?clamp(g.v.y,0.0,2.0):strike?g.v.y/BLOW:gant?min(state,-1.0):state,gant?2.0:0.0));      // a termagant on the move is below 0 here, led or not: 0 and up means it aims
 	} else {
 		g.v.w+=dt; float gy=height(g.p.xz);
 		if(g.p.w==2.0){ g.v.y-=18.0*dt; g.p.xyz+=g.v.xyz*dt; if(g.p.y<gy+0.15&&g.v.y<0.0){ g.p.y=gy+0.15; g.p.w=3.0; g.v.w=0.0; } }

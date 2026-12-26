@@ -1,7 +1,7 @@
 class_name Battle extends Node3D
 ## The swarm against the Guard on the new ground. Nobody commands it. Numbers are ours.
 
-var inflow := 1950.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
+var inflow := 1880.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
 var enough := 1600              # bugs in cover that make one go at once
 const TUBE_EVERY := 3.5         # s between shells from one pit
 const SHELL_R := 6.5
@@ -151,8 +151,8 @@ func tell_ammo(what: String, k: int) -> void:
 	_say("Sector %d: a machine gun is out of ammunition" % (k + 1) if what == "gun" else "Sector %d: the ammunition dump is lost" % (k + 1) if what == "dump" else "Strongpoint %d is out of ammunition" % (k + 1))
 var _told := {}
 func tell_nerve(what: String, k: int) -> void:
-	if clock - _told.get(what + str(k), -99.0) < 12.0: return
-	_told[what + str(k)] = clock; _say("Sector %d: " % (k + 1) + ("a squad breaks and runs" if what == "ran" else "a squad has rallied"))
+	if clock - _told.get(what + str(k), -99.0) < (40.0 if what == "pinned" else 12.0): return
+	_told[what + str(k)] = clock; _say("Sector %d: " % (k + 1) + ("pinned down by fire" if what == "pinned" else "a squad breaks and runs" if what == "ran" else "a squad has rallied"))
 func tell_crew(what: String, n: int, c: Garrison.Crew) -> void:
 	_say(("Battery %d: a gun crew is dead" % ((n - plan.mortars.size()) / 4 + 1) if c.field else "Sector %d: a mortar crew is dead" % (c.sec + 1)) if what == "dead" else "Sector %d: a mortar crew leaves its pit" % (c.sec + 1))
 func tell_brood(what: String, k: int, kind: int) -> void:

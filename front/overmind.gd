@@ -40,6 +40,9 @@ const WIDE := 0.024              # rad a miss goes astray to the sides, and half
 const FLINCH := 30.0             # wounds after which one that stepped up to shoot drops back
 const DRIVEN := 60.0             # wounds a brood takes on its way before it runs for the nearest cover
 const PEEK := 7                  # cells of 2 m round its place in cover where it looks for a spot to shoot from
+const LATER := 14.0              # s the charge at a pinned stretch comes after the first wave, as in the shader
+const STRETCH := 30.0            # m to either side of the place in the trench that is pinned down and then charged
+const ASIDE := 64.0              # m from its own place a branch looks for the weakest stretch
 const LEAVES := 7.0              # s without a man in reach before a brood goes back to its branch
 
 class Beast:
@@ -49,7 +52,7 @@ class Brood:
 	var q: int; var kind: int; var branch := 0; var pos := Vector2.ZERO; var path := PackedVector2Array(); var plan := 0.0; var mode := COME; var wait := 0.0; var start := 0.0; var quiet := 0.0; var place := Vector2.INF
 	var tries := []; var found := PackedVector2Array(); var worth := -1e9; var wants := -1.0; var bled := 0.0; var runs := false; var back := false
 class Branch:
-	var n: int; var home: float; var rush := 0.0; var since := 0.0; var aim := Vector4(); var place := Vector2.ZERO; var forward := false; var line := -9; var waiting := 0; var lead := -1
+	var n: int; var home: float; var rush := 0.0; var long := RUSH; var since := 0.0; var aim := Vector4(); var place := Vector2.ZERO; var forward := false; var line := -9; var waiting := 0; var lead := -1
 enum {COME, WAIT, IN}
 
 var b: Battle
@@ -61,7 +64,9 @@ var broods: Array[Brood] = []
 var branches: Array[Branch] = []
 var clock := 0.0
 var rushes := 0
-var went := [0, 0, 0]            # rushes at a trench, at a strongpoint, past one
+var went := [0, 0, 0, 0]         # rushes at a trench, at a strongpoint, past one, at a stretch of trench pinned down first
+var pins := true                 # tests: false = a rush at a trench goes over it as wide as it stands
+var rushed: Array = []           # tests: when, which branch, where to
 var did := {"broods lost": 0, "warriors lost": 0, "men cut down": 0, "men shot": 0, "shots": 0, "times pinned": 0, "crews shot": 0}
 var fast := false                # tests: broods are there at once
 var _air: Array = []             # shots under way: when they land, at whom, where, hit or not
@@ -126,7 +131,7 @@ func step(dt: float) -> void:
 	_land()
 	for u in broods:
 		var on := living(u) > 0; var r := branches[u.branch]; var going := r.rush > 0.0
-		horde.nodes[u.q] = Vector4(u.pos.x, u.pos.y, reach(u), 1) if on else Vector4(); horde.going[u.q] = RUSH - r.rush + 0.01 if on and going else 0.0; horde.want[u.q] = r.aim if going else Vector4()
+		horde.nodes[u.q] = Vector4(u.pos.x, u.pos.y, reach(u), 1) if on else Vector4(); horde.going[u.q] = r.long - r.rush + 0.01 if on and going else 0.0; horde.want[u.q] = r.aim if going else Vector4()
 	for s in beasts: horde.bigs[s.n] = Vector4(s.pos.x, s.y, s.pos.y, TALL if s.charge or clock - s.shot < 3.0 else STOOPED) if s.alive else Vector4()
 
 # --- the mind: what each branch does
@@ -140,21 +145,21 @@ func _direct(r: Branch, dt: float) -> void:
 	var l := broods[r.lead]; r.forward = l.mode == WAIT; r.place = l.pos
 	if r.rush > 0.0 or not r.forward or r.since < 3.0: return
 	if r.waiting > b.enough or (r.since > PATIENCE and r.waiting > b.enough * 0.4):
-		r.rush = RUSH; r.since = -RUSH * 0.6; rushes += 1; r.aim = _aim(r); went[int(r.aim.z)] += 1
+		r.aim = _aim(r); r.long = RUSH + (LATER if r.aim.z == 3.0 else 0.0); r.rush = r.long; r.since = -RUSH * 0.6; rushes += 1; went[int(r.aim.z)] += 1; rushed.append([clock, r.n, r.aim])
 		for u in broods: if u.branch == r.n and u.kind != GUN and u.mode == WAIT and living(u) > 0: _send(u, r)
 
 ## A brood goes in: it starts so late that the first bugs are at the trench before it.
 func _send(u: Brood, r: Branch) -> void:
-	var t := _goal(u, r); u.mode = IN; u.quiet = 0.0; u.start = clock + maxf(FIRST + BEHIND - u.pos.distance_to(t) / CHARGE, 0.5)
+	var t := _goal(u, r); u.mode = IN; u.quiet = 0.0; u.start = clock + maxf(r.long - RUSH + FIRST + BEHIND - u.pos.distance_to(t) / CHARGE, 0.5)
 
 func _goal(u: Brood, r: Branch) -> Vector2:
 	if r.aim.z == 1.0 and r.rush > 0.0: return Vector2(r.aim.x, r.aim.y)
-	var x := r.aim.x if r.aim.z == 2.0 and r.rush > 0.0 else u.pos.x
+	var x := r.aim.x if r.aim.z >= 2.0 and r.rush > 0.0 else u.pos.x
 	return Vector2(x, b.hold_z(x))
 
 ## Against the strongpoints there is a choice: with enough bugs the one ahead is stormed; else past it, on the side fewer guns can hit.
 func _aim(r: Branch) -> Vector4:
-	var k := Garrison.sec_of(r.place.x); if men.held[k] != Garrison.LAST: return Vector4()
+	var k := Garrison.sec_of(r.place.x); if men.held[k] != Garrison.LAST: return _weak(r) if pins and men.held[k] < Garrison.LAST else Vector4()
 	var n := Garrison.fort_of(k); var f := b.plan.forts[n]
 	if r.waiting > STORM * men.men_of(Garrison.LAST, k).size(): return Vector4(f.c.x, f.c.y, 1, 0)
 	var best := Vector4(); var least := 1e9
@@ -163,6 +168,19 @@ func _aim(r: Branch) -> Vector4:
 		var a := b.plan.forts[g].c; var c := b.plan.forts[g + 2].c; var x := (a.x + c.x) * 0.5; var fire := 0.0
 		for j in range(-6, 5): for i in range(-2, 3): fire += _bits(horde.vis[land.cell_of(Vector2(x + i * 6.0, b.plan.z_at(Garrison.LAST, x) + j * 8.0)).y * Field.GW + land.cell_of(Vector2(x + i * 6.0, 0)).x] & 127)
 		fire += absf(x - r.place.x) * 0.3; if fire < least: least = fire; best = Vector4(x, 0, 2, clampf((c.x - a.x) * 0.5 - 34.0, 8.0, 40.0))
+	return best
+
+## The weakest stretch of trench near it: few guns that can hit the ground before it, few men, squads whose nerve is going, and ground to shoot at it from. The termagants
+## and gun Warriors keep heads down there (`spit` in horde.glsl, `_marks`), then most of the others go in at that place.
+func _weak(r: Branch) -> Vector4:
+	var best := Vector4(); var least := 1e9
+	for n in range(-8, 9):
+		var x := r.place.x + n * ASIDE / 8.0; if absf(x) > 400.0: continue
+		var z := b.hold_z(x); var fire := 0.0; var crowd := 0; var nervous := 0
+		for j in range(1, 10): for i in range(-2, 3): var c := land.cell_of(Vector2(x + i * 12.0, z - j * 9.0)); fire += (horde.vis[c.y * Field.GW + c.x] & 127) / 45.0
+		var spots := 0; for j in range(8, 19): for i in range(-10, 11): var c := land.cell_of(Vector2(x + i * 4.0, z - j * 4.0)); var v_ := horde.vis[c.y * Field.GW + c.x]; spots += int((v_ >> 30) & 1 == 1 and (v_ & 127) <= 3)      # 32 to 76 m out: sees the men, seen by few machine guns
+		for i in Garrison.MAX: if men.state[i] == Garrison.POST and absf(men.pos[i].x - x) < STRETCH and absf(men.pos[i].z - z) < 14.0: crowd += 1; nervous += int(men.shaken(i))
+		var v := fire - 8.0 * minf(spots / 231.0 * 3.0, 1.0) + 0.10 * crowd - 0.10 * nervous + absf(x - r.place.x) * 0.03 + rng.randf(); if v < least: least = v; best = Vector4(x, z, 3, STRETCH)
 	return best
 
 func _bits(m: int) -> int: return (m & 127) + ((m >> 30) & 1) + ((m >> 31) & 1)
@@ -386,10 +404,10 @@ func _clear(p: Vector2, y: float, i: int) -> bool:
 
 ## Whoever does the most harm: machine gunners first, then riflemen. The five worth most, in order.
 func _marks(s: Beast) -> Array:
-	var near_ := []
+	var near_ := []; var r := branches[broods[s.brood].branch]; var at := r.aim if r.rush > 0.0 and r.aim.z == 3.0 else Vector4()
 	for p in men.posts:
 		if p.man < 0 or men.state[p.man] != Garrison.POST or (p.gun < 0 and rng.randf() > 0.12): continue
-		var d := Vector2(p.at.x, p.at.z).distance_to(s.pos); if d < SHOT_FAR: near_.append([d * (0.45 if p.gun >= 0 else 1.0) * rng.randf_range(0.7, 1.3), p.man])
+		var d := Vector2(p.at.x, p.at.z).distance_to(s.pos); if d < SHOT_FAR: near_.append([d * (0.45 if p.gun >= 0 else 1.0) * (0.3 if absf(p.at.x - at.x) < at.w else 1.0) * rng.randf_range(0.7, 1.3), p.man])
 	near_.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0]); return near_.slice(0, 5).map(func(e: Array) -> int: return e[1])
 
 func _land() -> void:

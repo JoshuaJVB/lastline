@@ -237,7 +237,7 @@ func _process(_d: float) -> void:            # a child of the battle: runs after
 		if job_ >= 0 and men.ammo[job_] <= 0.0 and not lugs: job_ = -1      # empty: he has taken his rifle
 		var sink := up > 0.9 and up < 1.5 + 0.2 * fposmod(i * 0.73, 1.0) and _knee[i] > 0.0 and st[i] == Garrison.POST
 		if sink: _knee[i] -= dt
-		if men.ducks[i] > b.clock and st[i] == Garrison.POST: sink = true      # under fire: down
+		if men.head_down(i): sink = true      # under fire: down
 		if job_ < 0: _low[i] = move_toward(_low[i], float(sink), dt * (2.2 if sink else 3.5))
 		if job_ >= 0: job = 2.0; up = 1.0
 		if job == 2.0: var g := posts[post[i]].gun; kick = maxf(kick, 0.12 + 0.2 * fposmod(b.clock * 37.0 + i * 0.61, 1.0)) if men.ammo[g] < _ammo[g] else kick; _ammo[g] = men.ammo[g]
