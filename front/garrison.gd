@@ -45,6 +45,9 @@ const HEAVY := 4.5               # steady fire: pinned down altogether
 const HELD_LOW := 2.2            # s longer he stays down there
 const BURSTS := 1.5              # what a shot of a Warrior's counts, a termagant's 1
 const GO_DOWN := 1.0             # chance a second that a man on a stretch under steady fire goes down before one comes close to him
+const EASED := 0.15              # once down under steady fire he stays there until it has eased to this (0..1), and up to LINGERS s more, each man his own time
+const LINGERS := 2.5
+const FIGHTS := 3.0              # s he stays up after the last one was that near, so that he does not bob up and down
 const UP_AT := 12.0              # m: with one this near he gets up and fights, whatever is flying
 const PINNED := 0.015            # nerve a second it costs a squad to lie under steady fire
 const LIMP := 3.0               # blows left (of 10) at which a man goes back to have it seen to
@@ -97,6 +100,8 @@ var takes := PackedInt32Array()  # the post a man on his way up will take over f
 var bitten := PackedFloat32Array()   # when he was last hurt
 var heat := PackedFloat32Array()     # fire coming in, per line and 8 m
 var lay := [0.0, 0.0]                # seconds men have kept their heads down; of those, on a stretch under steady fire
+var stuck := PackedByteArray()       # 1: down under steady fire, until it eases
+var brave := PackedFloat32Array()    # until when he is up because they are on him
 var ducks := PackedFloat32Array()    # until when he keeps his head down: he does not shoot, or badly
 var hands: Array[Hand] = []
 var laden := PackedByteArray()
@@ -173,7 +178,7 @@ func setup(b: Battle, l: Land, p: Defence) -> void:
 	battle = b; land = l; plan = p; rng.seed = 99
 	held.resize(SECS); fell.resize(SECS); push.resize(SECS); asked.resize(SECS); swamped.resize(SECS); fell.fill(-99.0); push.fill(-1.0); asked.fill(-99.0)
 	heat.resize(LINES * 113)
-	for a: Variant in [pos, hp, state, why, post, took, owed, cool, wait, walked, yaw, team, takes, bitten, ducks, crew_of, _pelt, _whizz]: a.resize(MAX)
+	for a: Variant in [pos, hp, state, why, post, took, owed, cool, wait, walked, yaw, team, takes, bitten, ducks, stuck, brave, crew_of, _pelt, _whizz]: a.resize(MAX)
 	laden.resize(MAX); post.fill(-1); team.fill(-1); crew_of.fill(-1); takes.fill(-1); homes.resize(plan.reserve.size() / 10); homes.fill(-1); tents.resize(plan.camp.size()); tents.fill(-1); ammo.resize(plan.guns.size()); ammo.fill(belt); empty.resize(plan.guns.size()); dry.resize(plan.guns.size()); spent.resize(plan.guns.size()); way.resize(MAX)
 	for g in plan.guns: gun_yaw.append(g.yaw); gun_want.append(g.yaw); gun_cool.append(0.0); crewed.append(0)
 	for i in LINES:
@@ -900,6 +905,12 @@ func step(dt: float) -> void:
 		var g := posts[post[i]].gun if state[i] == POST and post[i] >= 0 else -1
 		if state[i] == GO: _go(i, dt)
 		if (i + battle.steps) % 10 == 0 and ducks[i] <= clock and rng.randf() < pinned(i) * GO_DOWN * dt * 10.0: ducks[i] = clock + DART_LOW + rng.randf() * HELD_LOW
+		if state[i] != POST: stuck[i] = 0
+		else:
+			var t := seen[i]; if t.w > 0.5 and Vector2(t.x - pos[i].x, t.z - pos[i].z).length() <= UP_AT: brave[i] = clock + FIGHTS
+			if ducks[i] > clock or stuck[i]:
+				var p := pinned(i); stuck[i] = int(p > (EASED if stuck[i] else 0.5))
+				if stuck[i]: ducks[i] = maxf(ducks[i], clock + 0.3 + fposmod(i * 0.377, 1.0) * LINGERS)
 		var low := head_down(i); var under := pinned(i) if low else 0.0; if low: lay[0] += dt; lay[1] += dt * float(under > 0.5)
 		if g >= 0 and carry[g] > 0.0: hz.men.append(Vector4(pos[i].x, pos[i].y, pos[i].z, 0.5)); continue
 		if g >= 0 and ammo[g] <= 0.0: dry[g] += dt; g = -1
@@ -933,8 +944,7 @@ func _heat(i: int, n: float) -> void:
 ## 0 a stray shot or none, 1 steady fire: nobody can look over the edge there.
 func pinned(i: int) -> float: var k := _bay(i); return smoothstep(FEW, HEAVY, heat[k]) if k >= 0 else 0.0
 func head_down(i: int) -> bool:
-	if ducks[i] <= clock or state[i] != POST: return false
-	var t := battle.horde.targets[i]; return t.w < 0.5 or Vector2(t.x - pos[i].x, t.z - pos[i].z).length() > UP_AT
+	return ducks[i] > clock and state[i] == POST and brave[i] <= clock
 ## Something bursts there: heads down. How many.
 func duck(at: Vector3, r: float, secs: float) -> int:
 	var t := 0
