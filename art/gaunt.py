@@ -1,4 +1,5 @@
-"""The gaunt. blender -b --factory-startup -P art/gaunt.py -- [near|middle|far ...] [--paint=hive]"""
+"""The gaunt. blender -b --factory-startup -P art/gaunt.py -- [near|middle|far ...] [--paint=hive] [--gun=a|b|c]
+--gun: a termagant instead: the same body, no scythes, a living gun held in front. Written as termagant_<a|b|c>_<near|middle|far>."""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sculpt import *
 pi = math.pi
@@ -6,7 +7,7 @@ PAINT = {  # flesh, flesh in the folds, shell, shell edge, claw, claw tip, raw f
     'hive': (C(.31, .245, .19), C(.13, .055, .05), C(.040, .028, .052), C(.16, .12, .19), C(.045, .025, .04), C(.165, .016, .013), C(.22, .025, .028)),
     'ember': (C(.17, .040, .028), C(.06, .014, .014), C(.026, .024, .026), C(.13, .115, .10), C(.36, .30, .21), C(.10, .065, .045), C(.42, .11, .03)),
 }
-def figure(paint):
+def figure(paint, gun=''):
     FL, FO, SH, ED, CL, TIP, RAW = PAINT[paint]
     def flesh(P, s, a):
         n = fbm(P, 9.0); v = noise(P, (60, 22, 22)); c = mix(FL, FO, step(.45, .75, n) * .65); c = c * (.82 + .30 * v)[:, None]; return c, .30 + .15 * n
@@ -56,13 +57,28 @@ def figure(paint):
            Tube([(.600, 1.38, .73), (.655, 1.41, .90), (.740, 1.30, 1.17), (.790, 1.02, 1.39), (.800, .62, 1.48)], [(.040, .062), (.034, .078), (.026, .070), (.020, .048), (.008, .012)], horn, k=.012, detail=lambda s, a, P: -.006 * np.exp(-(np.abs(np.cos(a)) - 1) ** 2 / .03) * step(.1, .3, s) + .004 * np.abs(np.sin(s * 40)) * step(-.5, -.9, np.sin(a)), n=26),
            Tube([(.59, 1.33, .77), (.585, 1.24, .87), (.58, 1.15, .87)], [.024, .018, .003], horn, k=.01, n=6)]
     hand = [Tube([(.13, 1.00, .28), (.21, .84, .33), (.225, .76, .37)], [(.058, .066), (.045, .050), (.036, .038)], flesh), Tube([(.225, .76, .37), (.20, .72, .50), (.185, .70, .60)], [(.034, .036), (.040, .042), (.034, .036)], flesh), Tube([(.18, .71, .60), (.165, .66, .72), (.15, .53, .77)], [.030, .024, .003], horn, k=.012, n=8), Tube([(.205, .69, .58), (.20, .60, .64), (.19, .53, .62)], [.020, .015, .003], horn, k=.01, n=8)]
+    if gun:      # part 11: arms and gun, which move as one
+        SAC = C(.30, .33, .075); sac = lambda P, s, a: (mix(SAC, SAC * .35, step(.45, .8, fbm(P, 16.0))), .72); sacE = lambda P, u, c: sac(P, 0, 0)
+        ridges = lambda s, a, P: .012 * np.sin(s * 42) + .006 * np.sin(a * 5)
+        arm = [Tube([(.19, 1.12, .33), (.36, .99, .38), (.35, .86, .58)], [(.088, .100), (.066, .076), (.052, .056)], flesh, detail=lump), Tube([(.35, .86, .58), (.24, .84, .76), (.12, .90, .88)], [(.052, .056), (.046, .050), (.044, .044)], flesh, detail=lump),
+               Tube([(.25, 1.15, .30), (.41, 1.02, .36), (.41, .90, .52)], [(.060, .070), (.062, .066), (.02, .02)], shell_look(4), k=.006, detail=plates(4, .014, .03))]
+        hand = [Tube([(.13, 1.00, .28), (.22, .82, .34), (.21, .76, .44)], [(.058, .066), (.045, .050), (.036, .038)], flesh), Tube([(.21, .76, .44), (.14, .78, .54), (.08, .84, .58)], [(.034, .036), (.036, .038), (.034, .036)], flesh)]
+        if gun == 'a':     # short and thick, with a full sac on top
+            piece = [Tube([(0, .90, .42), (0, .88, .66), (0, .88, .95), (0, .87, 1.20)], [(.075, .085), (.125, .135), (.100, .110), (.060, .065)], raw, k=.02, detail=ridges), Tube([(0, .985, .50), (0, .985, .78), (0, .945, 1.12)], [(.085, .05), (.125, .075), (.07, .04)], shell_look(4), k=.008, detail=plates(4, .022, .04), n=16), Ell((0, 1.03, .60), (.105, .10, .15), sacE, k=.02)]
+        elif gun == 'b':   # long and thin, sacs hanging along it
+            piece = [Tube([(0, .92, .36), (0, .89, .70), (0, .88, 1.10), (0, .87, 1.62)], [(.060, .075), (.085, .100), (.055, .062), (.032, .034)], horn, k=.02, detail=ridges), Tube([(0, .99, .45), (0, .97, .80), (0, .93, 1.25)], [(.060, .04), (.085, .055), (.04, .03)], shell_look(5), k=.008, detail=plates(5, .020, .05), n=16)] + [Ell((0, .79, .66 + q * .17), (.062 - q * .010, .080 - q * .012, .080 - q * .010), sacE, k=.02) for q in range(3)]
+        else:              # wide, with three mouths side by side
+            piece = [Ell((0, .90, .68), (.215, .125, .27), raw, k=.03, detail=lambda u, P: .008 * np.sin(P[:, 0] * 60)), Tube([(0, 1.0, .46), (0, 1.02, .70), (0, .97, .94)], [(.16, .045), (.225, .065), (.15, .04)], shell_look(3), k=.008, detail=plates(3, .024, .03), n=16)] + [Tube([(x * .6, .90, .78), (x, .885, 1.02), (x * 1.15, .875, 1.24)], [(.062, .066), (.058, .062), (.040, .044)], lambda P, s, a: (mix(FL, SAC * .8, step(.4, 1.0, s)), .5), k=.03, detail=ridges) for x in (-.13, 0, .13)]
+        piece += [Tube([(.05 * m, .86, 1.10 if gun != 'b' else 1.45), (.075 * m, .84, 1.24 if gun != 'b' else 1.60), (.045 * m, .83, 1.36 if gun != 'b' else 1.74)], [.022, .017, .003], bone, k=.008, n=6) for m in (-1, 1)] if gun != 'c' else []
     tl = lambda p: min(max((-p[2] - .38) / 1.62, 0), 1)
     return [dict(name='trunk', shapes=trunk, id=0, tris=124, share=1.1), dict(name='tail', shapes=tail, id=9, along=tl, tris=90, vox=.011), dict(name='head', shapes=skull, id=7, tris=130, vox=.010, share=1.4), dict(name='jaw', shapes=jaw, id=8, tris=28, vox=.010, share=1.2),
             dict(name='thigh', shapes=thigh, id=4, mid=3, along=0, tris=32, mirror=True), dict(name='shin', shapes=shin, id=4, mid=3, along=1, tris=18, mirror=True), dict(name='foot', shapes=foot, id=4, mid=3, along=2, tris=34, vox=.010, mirror=True),
-            dict(name='arm', shapes=arm, id=6, mid=5, tris=60, vox=.010, mirror=True), dict(name='hand', shapes=hand, id=10, tris=22, vox=.010, mid=10, mirror=True)]
-a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; paints = [x.split('=')[1] for x in a if x.startswith('--paint=')] or ['hive']; which = [x for x in a if not x.startswith('--')] or ['near', 'middle', 'far']
+            *([dict(name='arm', shapes=arm, id=11, mid=11, tris=42, vox=.010, mirror=True), dict(name='hand', shapes=hand, id=11, tris=18, vox=.010, mid=11, mirror=True), dict(name='gun', shapes=piece, id=11, tris=84, vox=.010, share=1.2)] if gun else
+              [dict(name='arm', shapes=arm, id=6, mid=5, tris=60, vox=.010, mirror=True), dict(name='hand', shapes=hand, id=10, tris=22, vox=.010, mid=10, mirror=True)])]
+a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; paints = [x.split('=')[1] for x in a if x.startswith('--paint=')] or ['hive']; guns = [x.split('=')[1] for x in a if x.startswith('--gun=')] or ['']; which = [x for x in a if not x.startswith('--')] or ['near', 'middle', 'far']
 for p in paints:
-    for w in which:
-        t0 = time.time(); clear(); parts = figure(p)
-        if w == 'far': parts = [q for q in parts if q['name'] not in ('jaw', 'hand', 'foot')]      # a few pixels high by then, and up to 200,000 of them
-        ob = build(parts, {'near': 1.0, 'middle': .36, 'far': .045}[w], .014 if w == 'near' else .018); save('gaunt_%s_%s' % (p, w), ob, parts, {'near': 1024, 'middle': 512, 'far': 128}[w]); print('ART took %.0f s' % (time.time() - t0))
+    for g in guns:
+        for w in which:
+            t0 = time.time(); clear(); parts = figure(p, g)
+            if w == 'far': parts = [q for q in parts if q['name'] not in ('jaw', 'hand', 'foot')]      # a few pixels high by then, and up to 200,000 of them
+            ob = build(parts, {'near': 1.0, 'middle': .36, 'far': .045}[w], .014 if w == 'near' else .018); save(('termagant_%s_%s' % (g, w)) if g else 'gaunt_%s_%s' % (p, w), ob, parts, {'near': 1024, 'middle': 512, 'far': 128}[w]); print('ART took %.0f s' % (time.time() - t0))

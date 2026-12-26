@@ -1,6 +1,7 @@
 class_name Art
 ## The sculpted figures of art/ (made by art/*.py): triangles from <name>.json, colours and surface direction from <name>_c.png and <name>_n.png.
 const BUGS := ["hive", "ember"]
+const GANTS := ["a", "b", "c"]      # termagants: A short gun with a sac on top, B long thin gun, C three mouths
 const MEN := ["krieg", "cadian"]
 const STEPS := ["near", "middle", "far"]
 const RIG := {"rig": [Vector2(), Vector2(), Vector2(), Vector2(), Vector2(-0.19, 0.93), Vector2(0.11, 0.51), Vector2(-0.275, 0.405), Vector2(-0.02, 0.0)], "reach": 0.55, "shoulder": Vector2(0.33, 1.12), "neck": Vector2(0.60, 1.20), "lift": 0.95}      # side view (forward, up), as in art/gaunt.py

@@ -35,6 +35,9 @@ const WORN := 1.0               # a squad this tired wants to be relieved
 const TIRES := 260.0            # s on the front line until then when nothing happens; half of that while there are bugs at the trench
 const RESTS := 45.0             # s behind the lines until it is fresh again
 const LEAN := 5                 # a squad this small goes back whatever happens
+const DART := 3.5                # blows a termagant's shot is worth: three hits and he is down. Ours
+const DARTED := 0.7               # chance that one going close past makes him duck, for DART_LOW s. Ours
+const DART_LOW := 1.1
 const LIMP := 3.0               # blows left (of 10) at which a man goes back to have it seen to
 const HEAL := 30.0
 const LIES := 110.0              # s a man lives who cannot walk, unless he is fetched
@@ -108,7 +111,9 @@ var _prior := PackedFloat32Array()
 var moves: Array = []            # [time, strongpoint, from, to]
 var dry := PackedFloat32Array()  # s each gun has stood silent for want of rounds, with a man behind it
 var spent := PackedFloat32Array()    # rounds each has fired
-var did := {"relieved": 0, "crates": 0, "hauled": 0, "walked back": 0, "carried back": 0, "died waiting": 0, "overrun": 0, "back in the fight": 0, "guns moved": 0, "ran dry": 0, "run up by squads": 0, "dumps lost": 0, "crewmen lost": 0, "crews wiped out": 0, "crews pulled back": 0, "squads ran": 0, "rallied": 0, "ran again": 0}
+var _pelt := PackedInt32Array()
+var _whizz := PackedInt32Array()
+var did := {"shot by termagants": 0, "ducked": 0, "relieved": 0, "crates": 0, "hauled": 0, "walked back": 0, "carried back": 0, "died waiting": 0, "overrun": 0, "back in the fight": 0, "guns moved": 0, "ran dry": 0, "run up by squads": 0, "dumps lost": 0, "crewmen lost": 0, "crews wiped out": 0, "crews pulled back": 0, "squads ran": 0, "rallied": 0, "ran again": 0}
 var _turn := 0
 var _next := PARTS
 var battle: Battle
@@ -156,7 +161,7 @@ static func mid(k: int) -> float: return -Defence.HALF + (k + 0.5) * Defence.HAL
 func setup(b: Battle, l: Land, p: Defence) -> void:
 	battle = b; land = l; plan = p; rng.seed = 99
 	held.resize(SECS); fell.resize(SECS); push.resize(SECS); asked.resize(SECS); swamped.resize(SECS); fell.fill(-99.0); push.fill(-1.0); asked.fill(-99.0)
-	for a: Variant in [pos, hp, state, why, post, took, owed, cool, wait, walked, yaw, team, takes, bitten, ducks, crew_of]: a.resize(MAX)
+	for a: Variant in [pos, hp, state, why, post, took, owed, cool, wait, walked, yaw, team, takes, bitten, ducks, crew_of, _pelt, _whizz]: a.resize(MAX)
 	laden.resize(MAX); post.fill(-1); team.fill(-1); crew_of.fill(-1); takes.fill(-1); homes.resize(plan.reserve.size() / 10); homes.fill(-1); tents.resize(plan.camp.size()); tents.fill(-1); ammo.resize(plan.guns.size()); ammo.fill(belt); empty.resize(plan.guns.size()); dry.resize(plan.guns.size()); spent.resize(plan.guns.size()); way.resize(MAX)
 	for g in plan.guns: gun_yaw.append(g.yaw); gun_want.append(g.yaw); gun_cool.append(0.0); crewed.append(0)
 	for i in LINES:
@@ -325,7 +330,7 @@ func _born(o: int) -> int:
 func _man(at: Vector3) -> int:
 	var i := state.find(NONE); if i < 0: return -1
 	state[i] = POST; hp[i] = TOUGH; pos[i] = at; owed[i] = 0.0; cool[i] = rng.randf() * RIFLE_EVERY; why[i] = HOLD; yaw[i] = 0.0; post[i] = -1; team[i] = -1; crew_of[i] = -1; takes[i] = -1; bitten[i] = -99.0
-	var b := battle.horde.blows(); took[i] = b[i]; return i
+	var b := battle.horde.blows(); took[i] = b[i]; _pelt[i] = battle.horde.pelt()[i]; _whizz[i] = battle.horde.whizz()[i]; return i
 
 func _new_team() -> Team: var t := Team.new(); t.grit = rng.randf_range(0.75, 1.3); teams.append(t); return t
 func _join_team(i: int, t: int) -> void:
@@ -859,7 +864,7 @@ func _blocks() -> void:
 # --- every step
 
 func step(dt: float) -> void:
-	clock += dt; tick -= dt; var hz := battle.horde; var blow := hz.blows()
+	clock += dt; tick -= dt; var hz := battle.horde; var blow := hz.blows(); var pelt := hz.pelt(); var whizz := hz.whizz()
 	if tick <= 0.0 and _next >= PARTS: tick += 0.5; _next = 0
 	var upto := PARTS if tick <= 0.0 else mini(int((0.5 - tick) / 0.4 * PARTS) + 1, PARTS)
 	while _next < upto: _part_of(_next); _next += 1
@@ -868,6 +873,13 @@ func step(dt: float) -> void:
 		if state[i] == NONE or state[i] >= DOWN: hz.men.append(Vector4(0, -90, 0, 0)); continue
 		var b := blow[i]
 		if b > took[i]: owed[i] = minf(owed[i] + b - took[i], 4.0); took[i] = b
+		if whizz[i] > _whizz[i]:
+			if state[i] == POST and rng.randf() < DARTED: ducks[i] = maxf(ducks[i], clock + DART_LOW); did["ducked"] += 1
+			_whizz[i] = whizz[i]
+		if pelt[i] > _pelt[i]:
+			var hits := pelt[i] - _pelt[i]; _pelt[i] = pelt[i]; if ducks[i] > clock and rng.randf() < 0.5: hits = 0      # half of it goes over a man who is down
+			if hits > 0: hp[i] -= hits * DART; bitten[i] = clock; ducks[i] = maxf(ducks[i], clock + DART_LOW)
+			if hits > 0 and hp[i] <= 0.0: did["shot by termagants"] += 1; _fall(i); if state[i] != GO: hz.men.append(Vector4(0, -90, 0, 0)); continue
 		if owed[i] > 0.0:
 			var hit := minf(owed[i], 4.0 * dt); owed[i] -= hit; hp[i] -= hit; bitten[i] = clock
 			if hp[i] <= 0.0: _fall(i); if state[i] != GO: hz.men.append(Vector4(0, -90, 0, 0)); continue

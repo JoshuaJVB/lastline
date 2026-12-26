@@ -113,7 +113,7 @@ func _overlay() -> void:
 
 var note := ""
 func _battle() -> void:
-	fight = Battle.new(); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.belt = float(arg("belt", "0")); fight.idle = arg("idle", "") != ""; fight.fear = arg("fear", "1") == "1"; fight.nervy = float(arg("nervy", "1")); fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
+	fight = Battle.new(); fight.gants = float(arg("gants", str(fight.gants))); fight.aims = float(arg("aims", str(fight.aims))); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.belt = float(arg("belt", "0")); fight.idle = arg("idle", "") != ""; fight.fear = arg("fear", "1") == "1"; fight.nervy = float(arg("nervy", "1")); fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
 	strip = Strip.new(fight); strip.set_anchors_preset(Control.PRESET_TOP_RIGHT); strip.position += Vector2(-352, 14); ui.add_child(strip)
 	news = _label(Control.PRESET_TOP_RIGHT, Vector2(-392, 122)); news.add_theme_font_size_override("font_size", 14)
 

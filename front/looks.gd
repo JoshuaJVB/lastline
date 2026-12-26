@@ -12,6 +12,7 @@ var _t := 0.0
 const M := Garrison.MAX
 const GUARD := "krieg"     # the men: krieg or cadian (front/art.gd); --guard=plain shows the old ones
 const BUG := "hive"
+const GANT := "a"                # which termagant: see Art.GANTS
 const WORKS := "bbb"         # machine gun, mortar, field gun of art/works.py; --works=plain shows the old blocks
 var works: Works
 const LEADERS := "mixed"     # the Warriors of art/warrior.py: blades, gun, claws or mixed; --warrior=gun: all look like that
@@ -62,10 +63,11 @@ func _dress(guard: String, bug: String) -> void:
 	if bug in Art.BUGS:
 		var mats := []; var meshes := []
 		for s in Art.STEPS: var g := ShaderMaterial.new(); var n: String = "gaunt_%s_%s" % [bug, s]; Art.dress(n, g, true); g.set_shader_parameter("tint", b.horde.material_override.get_shader_parameter("tint")); mats.append(g); meshes.append(Art.mesh(n))
+		for s in Art.STEPS: var g := ShaderMaterial.new(); var n: String = "termagant_%s_%s" % [(b.get_parent() as Front).arg("gant", GANT), s]; Art.dress(n, g, true); g.set_shader_parameter("gun", true); g.set_shader_parameter("tint", b.horde.material_override.get_shader_parameter("tint")); mats.append(g); meshes.append(Art.mesh(n))
 		crowd = Crowd.new(); b.add_child(crowd); crowd.setup(b.horde, meshes, mats)
 	elif bug != "":
 		var m: ShaderMaterial = b.horde.material_override; Figures.bug_material(bug, m)
-		crowd = Crowd.new(); b.add_child(crowd); crowd.setup(b.horde, [Figures.bug(bug, 0).done(), Figures.bug(bug, 1).done(), Figures.bug(bug, 2).done()], [m, m, m])
+		crowd = Crowd.new(); b.add_child(crowd); crowd.setup(b.horde, [Figures.bug(bug, 0).done(), Figures.bug(bug, 1).done(), Figures.bug(bug, 2).done(), Figures.bug(bug, 0).done(), Figures.bug(bug, 1).done(), Figures.bug(bug, 2).done()], [m, m, m, m, m, m])
 
 func _img(d: PackedFloat32Array) -> Image: return Image.create_from_data(d.size() / 4, 1, false, Image.FORMAT_RGBAF, d.to_byte_array())
 

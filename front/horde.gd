@@ -28,6 +28,11 @@ var shots: Array = []                # what the caller wants to know again with 
 var on_shots := Callable()           # (shots, distances; < 0 = hit nothing, which big creature it met or -1, how far on)
 var guns_changed := true
 var prefill := 0.045
+var gants := 0.22                    # share of the swarm that are termagants. Ours
+var aims := 0.015                    # chance that a termagant's shot hits a man in a trench 40 m away. Ours
+var darts: MultiMeshInstance3D       # their shots, written by the shader
+const DARTS := 4096                  # as in the shader
+const OUT := 39104 + MEN * 8 + 16
 
 var _rd: RenderingDevice
 var _buf: Array[RID] = []
@@ -41,10 +46,12 @@ const SLICES := 4                   # as in the shader
 const FIGHT_Z := 150.0               # as in the shader
 
 func setup(field: Field) -> void:
-	coarse.resize(CW * CH * 2); out.resize(3632); targets.resize(MEN); cols.resize(226); nodes.resize(NODES); going.resize(NODES); bigs.resize(BIGS); forts.resize(8); want.resize(NODES)
+	coarse.resize(CW * CH * 2); out.resize(OUT / 4); targets.resize(MEN); cols.resize(226); nodes.resize(NODES); going.resize(NODES); bigs.resize(BIGS); forts.resize(8); want.resize(NODES)
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
 	mm.mesh = Shapes.xeno(); mm.instance_count = n; mm.custom_aabb = AABB(Vector3(-450, -20, -500), Vector3(900, 80, 1460))
 	multimesh = mm; material_override = Shapes.mat("res://shaders/xeno.gdshader")
+	var dm := MultiMesh.new(); RenderingServer.multimesh_allocate_data(dm.get_rid(), DARTS, RenderingServer.MULTIMESH_TRANSFORM_3D, false, true); dm.mesh = Battle._glob(); dm.custom_aabb = mm.custom_aabb
+	darts = MultiMeshInstance3D.new(); darts.multimesh = dm; darts.material_override = Shapes.mat("res://shaders/spit.gdshader"); darts.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; get_parent().add_child(darts)
 	RenderingServer.call_on_render_thread(_init_gpu.bind(field))
 
 func _init_gpu(field: Field) -> void:
@@ -52,7 +59,7 @@ func _init_gpu(field: Field) -> void:
 	_shader = _rd.shader_create_from_spirv((load("res://shaders/horde.glsl") as RDShaderFile).get_spirv()); _pipe = _rd.compute_pipeline_create(_shader)
 	var c := Field.GW * Land.ROWS
 	_buf = [_mk(n * 64), RenderingServer.multimesh_get_buffer_rd_rid(multimesh.get_rid()), _mk(c * 4), _mk(c * 4), _mk(c * 4, field.flags.to_byte_array()),
-		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 20), _mk(41472), _mk(39104)]
+		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 20), _mk(41472), _mk(OUT), RenderingServer.multimesh_get_buffer_rd_rid(darts.multimesh.get_rid())]
 	var us: Array[RDUniform] = []
 	for i in _buf.size():
 		var u := RDUniform.new(); u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER; u.binding = i; u.add_id(_buf[i]); us.append(u)
@@ -65,7 +72,7 @@ func _mk(bytes: int, data := PackedByteArray()) -> RID:
 func step(dt: float) -> void:
 	time += dt; _frame += 1
 	var nr := mini(rays.size() / 2, 256); var nb := mini(blasts.size(), 32)
-	var a := PackedVector4Array([Vector4(spawn_p, 0, 0, 0), Vector4(guns.size() / 2, men.size(), nr, nb)])
+	var a := PackedVector4Array([Vector4(spawn_p, gants, aims, 0), Vector4(guns.size() / 2, men.size(), nr, nb)])
 	var pad := func(src: PackedVector4Array, size_: int) -> void: var b := src.slice(0, size_); b.resize(size_); a.append_array(b)
 	pad.call(PackedVector4Array(blasts), 32); pad.call(nodes, NODES); for k in NODES / 4: a.append(Vector4(going[k * 4], going[k * 4 + 1], going[k * 4 + 2], going[k * 4 + 3]))
 	pad.call(guns, 192); pad.call(men, MEN); pad.call(rays, 512); pad.call(cols, 226); pad.call(forts, 8); pad.call(want, NODES); pad.call(bigs, BIGS)
@@ -122,7 +129,7 @@ func _dispatch(passes: Array, dt: float) -> void:
 func _exit_tree() -> void:
 	if _rd == null: return
 	for r in [_pipe, _set, _shader]: if r.is_valid(): _rd.free_rid(r)
-	for i in _buf.size(): if i != 1: _rd.free_rid(_buf[i])
+	for i in _buf.size(): if i != 1 and i != 10: _rd.free_rid(_buf[i])
 
 func ready_() -> int: return out[0]
 func alive() -> int: return out[1]
@@ -132,3 +139,8 @@ func waiting(q: int) -> int: return out[8 + q]
 func led(q: int) -> int: return out[24 + q]
 func why() -> PackedInt32Array: return out.slice(40, 48)      # deaths by machine gun, rifle, shell; +4 for led bugs
 func blows() -> PackedInt32Array: return out.slice(48, 48 + MEN)
+func pelt() -> PackedInt32Array: return out.slice(9776, 9776 + MEN)      # termagants' shots that hit each man
+func whizz() -> PackedInt32Array: return out.slice(9776 + MEN, 9776 + MEN * 2)      # and that went close past him
+func gants_alive() -> int: return out[9776 + MEN * 2]
+func gants_shots() -> int: return out[9777 + MEN * 2]
+func gants_standing() -> int: return out[9778 + MEN * 2]

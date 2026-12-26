@@ -1,7 +1,7 @@
 class_name Battle extends Node3D
 ## The swarm against the Guard on the new ground. Nobody commands it. Numbers are ours.
 
-var inflow := 2150.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
+var inflow := 1950.0            # bugs a second along the whole front (the side-by-side test: 42 on 150 m, more here: there are reserves)
 var enough := 1600              # bugs in cover that make one go at once
 const TUBE_EVERY := 3.5         # s between shells from one pit
 const SHELL_R := 6.5
@@ -16,6 +16,8 @@ var men: Garrison
 var clock := 0.0
 var steps := 0
 var hive: Overmind
+var gants := 0.22               # share of the swarm that are termagants. Ours
+var aims := 0.015               # chance that a termagant's shot hits a man in a trench 40 m away. Ours
 var paused := false
 var rate := 1.0
 var fixed := 0.0
@@ -58,7 +60,7 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 	land = l; plan = p; rng.seed = seed_
 	land.nav.region = Rect2i(0, 0, Field.GW, Land.ROWS); land.nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS; land.nav.update()
 	for k in land.flags.size(): land.flags[k] = land.wood[k]
-	horde = Horde.new(); add_child(horde); horde.setup(land); horde.on_shots = _landed; horde._frame = seed_ * 100003 % 1000000007
+	horde = Horde.new(); horde.gants = gants; horde.aims = aims; add_child(horde); horde.setup(land); _mats.append(horde.darts.material_override); horde.on_shots = _landed; horde._frame = seed_ * 100003 % 1000000007
 	(horde.material_override as ShaderMaterial).set_shader_parameter("tint", 0.0)
 	horde.prefill = inflow * 20.0 / horde.n
 	_men = _multi(Shapes.guard(), Garrison.MAX, "res://shaders/guard.gdshader"); _dead = _multi(Shapes.guard(), 1200, "res://shaders/guard.gdshader")
