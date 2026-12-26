@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_back, skip_vertex_transform, shadows_disabled;
-// What the hive's guns throw: a dark wet lump that flies in a low arc. Origin = muzzle, basis.x = muzzle -> where it lands. INSTANCE_CUSTOM: birth, flight time, seed, how much smaller (the drops that trail behind the lump)
-uniform float t; uniform int look=0;  // 0 near black, 1 bone, 2 bile, 3 raw flesh (choice open)
+// What the hive's guns throw: a wet lump, lit but not glowing, that flies in a low arc. Origin = muzzle, basis.x = muzzle -> where it lands. INSTANCE_CUSTOM: birth, flight time, seed, how much smaller (the drops that trail behind the lump)
+uniform float t; uniform int look=2;  // 2 bile: the user's pick, 2026-12-25. Others, for comparing: 0 near black, 1 bone, 3 raw flesh
 varying float k;
 void vertex(){
 	vec3 a=MODEL_MATRIX[3].xyz, d=MODEL_MATRIX[0].xyz; float q=(t-INSTANCE_CUSTOM.x)/INSTANCE_CUSTOM.y, len=length(d), arc=0.022*len; bool on=q>=0.0&&q<=1.0; q=clamp(q,0.0,1.0);
