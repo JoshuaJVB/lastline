@@ -115,7 +115,7 @@ var note := ""
 func _battle() -> void:
 	fight = Battle.new(); fight.gants = float(arg("gants", str(fight.gants))); fight.aims = float(arg("aims", str(fight.aims))); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.belt = float(arg("belt", "0")); fight.idle = arg("idle", "") != ""; fight.fear = arg("fear", "1") == "1"; fight.nervy = float(arg("nervy", "1")); fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
 	strip = Strip.new(fight); strip.cam = cam; strip.set_anchors_preset(Control.PRESET_TOP_RIGHT); strip.position += Vector2(-352, 24); ui.add_child(strip)
-	fight.hive.weighs = arg("weight", "1") == "1"; fight.hive.thin = float(arg("thin", str(fight.hive.thin))); fight.hive.holds_back = arg("hold", "1") == "1"; fight.hive.plenty = int(arg("plenty", str(fight.hive.plenty)))
+	fight.hive.weighs = arg("weight", "1") == "1"; fight.hive.learns = float(arg("learns", str(fight.hive.learns))); fight.hive.thin = float(arg("thin", str(fight.hive.thin))); fight.hive.holds_back = arg("hold", "1") == "1"; fight.hive.plenty = int(arg("plenty", str(fight.hive.plenty)))
 	news = _label(Control.PRESET_TOP_RIGHT, Vector2(-392, 132)); news.add_theme_font_size_override("font_size", 14)
 
 func _process(_d: float) -> void:
