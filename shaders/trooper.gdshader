@@ -5,6 +5,8 @@ varying float mul; varying vec3 at; varying vec3 ax; varying vec3 ay; varying ve
 uniform sampler2D skin : source_color, filter_linear_mipmap; uniform sampler2D dirs : filter_linear_mipmap;
 uniform float t;
 uniform bool has_feet=false;
+uniform float lift=1.0;         // from high up the living are drawn larger, paler and with less haze, so that one sees which trenches are manned. Ours
+varying float far_;
 uniform sampler2D feet : filter_nearest, repeat_disable;   // per man, front/looks.gd: cycles walked, speed m/s, gun up 0..1, what he does (0 nothing, 1 hands on a stretcher, 2 at a machine gun, 3 lies) + kick*0.5
 const float HIP=0.86, KNEE=0.45, ANKLE=0.09, REACH=0.40, TAU_=6.28318;
 vec2 turn(vec2 zy, float a){ float c=cos(a), s=sin(a); return vec2(s*zy.y+c*zy.x, c*zy.y-s*zy.x); }   // zy; a>0 swings what hangs below forward (-Z)
@@ -76,6 +78,7 @@ void vertex(){
 		else if(up>0.5&&go<0.5) VERTEX.y+=0.006*sin(t*1.6+s)*smoothstep(1.0,1.4,at.y);      // breathes
 		float hang=part>3.5&&part<4.5?1.0-along:1.0; VERTEX.zy=vec2(0.0,1.0)+turn(vec2(VERTEX.z,VERTEX.y-1.0),-lean*hang)+vec2(0.0,bob); r=tip(r,-lean*hang); if(part>3.5&&part<4.5&&up>0.5&&VERTEX.y<0.03){ VERTEX.xz*=1.0+0.35*(0.03-VERTEX.y); VERTEX.y=0.03; }      // the hem lies on the ground
 	}
+	far_=smoothstep(50.0,260.0,CAMERA_POSITION_WORLD.y)*step(INSTANCE_CUSTOM.w,0.01)*lift; VERTEX*=1.0+0.6*far_;
 	NORMAL=r*NORMAL; mat3 w3=mat3(VIEW_MATRIX)*mat3(normalize(MODEL_MATRIX[0].xyz),normalize(MODEL_MATRIX[1].xyz),normalize(MODEL_MATRIX[2].xyz))*r; ax=w3[0]*flip; ay=w3[1]; az=w3[2];
 	mul=(0.82+0.36*INSTANCE_CUSTOM.x)*mix(1.0,0.55,step(0.9,INSTANCE_CUSTOM.w));
 }
@@ -84,4 +87,5 @@ void fragment(){
 	vec3 c=mix(s.rgb*mul,vec3(0.105,0.075,0.05),smoothstep(0.70,0.0,at.y)*0.40);      // mud
 	c=mix(c,(c+vec3(0.035,0.034,0.028))*2.3,smoothstep(14.0,55.0,dist));      // paler from afar, or they vanish in the shadow of their own trench
 	NORMAL=normalize(ax*d.x+ay*d.y+az*d.z); ALBEDO=c; ROUGHNESS=1.0-0.7*s.a; SPECULAR=0.4;
+	ALBEDO*=1.0+0.5*far_; FOG=vec4(0.180,0.089,0.051,(1.0-exp(-0.0012*length(VERTEX)))*(1.0-0.85*far_));      // the haze of scripts/main.gd, its colour in linear light
 }

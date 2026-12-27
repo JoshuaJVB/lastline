@@ -12,16 +12,18 @@ func shot(n: String) -> void:
 	for i in 3: await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_jpg("res://_scratch/sectors_%s.jpg" % n, 0.85)
 func heavy() -> int: return m.fight._shells.filter(func(q: Array) -> bool: return q[3]).size()
+func alt(down: bool) -> void: var e := InputEventKey.new(); e.keycode = KEY_ALT; e.physical_keycode = KEY_ALT; e.pressed = down; Input.parse_input_event(e)
 func _ready() -> void:
 	m = get_parent()
 	while m.fight.clock < 20.0: await get_tree().process_frame
 	var s := m.strip; var o := s.global_position
+	await to(m.cam.unproject_position(Vector3(Garrison.mid(2), m.land.ground(Garrison.mid(2), m.plan.z_at(0, Garrison.mid(2))), m.plan.z_at(0, Garrison.mid(2))))); ok("on a trench without Alt: nothing", s.on == Strip.NOTHING and not s._mark.visible); alt(true)
 	for t: Vector2i in [Vector2i(2, 0), Vector2i(8, 1), Vector2i(4, 3)]:
 		var x := Garrison.mid(t.x); var z := m.plan.z_at(t.y, x); await to(m.cam.unproject_position(Vector3(x, m.land.ground(x, z), z))); ok("mouse on the ground, sector %d line %d: %s" % [t.x + 1, t.y + 1, s.on], s.on == Vector3i(t.x, t.y, -1) and s._mark.visible)
 	await shot("ground")
 	var f := m.plan.forts[1]; await to(m.cam.unproject_position(Vector3(f.c.x, m.land.ground(f.c.x, f.c.y), f.c.y))); ok("mouse on a strongpoint: %s" % s.on, s.on.z == 1)
 	await to(m.cam.unproject_position(Vector3(0, m.land.ground(0, -400), -400))); ok("mouse far out in front: nothing", s.on == Strip.NOTHING and not s._mark.visible)
-	var good := 0
+	alt(false); var good := 0
 	for k in 12: for l in 4:
 		if l == 2: continue
 		await to(o + Vector2(k * 28 + 13, l * 20 + 8)); var a := s._mark.get_aabb(); var fine := s.on == Vector3i(k, l, -1) and s._mark.visible and absf(a.get_center().x - Garrison.mid(k)) < 3.0 and a.size.x < Defence.HALF * 2.0 / Garrison.SECS + Strip.WIDE * 2.0

@@ -1,6 +1,6 @@
 class_name Strip extends Control
 ## The state of the front at a glance: 12 sectors, four lines, and the strongpoints behind them. Enemy at the top.
-## The trench or strongpoint under the mouse is framed here and lit up on the ground, whichever of the two the mouse is on. Click a box and the camera goes there.
+## The trench or strongpoint under the mouse is framed here and lit up on the ground; on the ground itself only while Alt is held. Click a box and the camera goes there.
 var b: Battle
 var cam: FlyCam
 var on := NOTHING                # what the mouse is on: sector, line, strongpoint (or -1)
@@ -16,6 +16,7 @@ func _init(battle: Battle) -> void: b = battle; custom_minimum_size = Vector2(33
 func _process(_d: float) -> void:
 	queue_redraw(); here = _has_point(mouse - global_position)
 	if here: on = _box_at(mouse - global_position)
+	elif not Input.is_key_pressed(KEY_ALT): on = NOTHING      # or trenches light up all the time while the camera is moved
 	elif cam and mouse.x >= 0.0 and Engine.get_process_frames() % 3 == 0: on = _trench_at(cam.ground_at(mouse))
 	_light()
 func _input(e: InputEvent) -> void: if e is InputEventMouse: mouse = e.position

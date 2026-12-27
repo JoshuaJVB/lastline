@@ -5,8 +5,7 @@ render_mode cull_back, diffuse_burley;
 varying vec3 at; varying vec3 mul; varying vec4 over; varying vec3 ax; varying vec3 ay; varying vec3 az;
 uniform sampler2D skin : source_color, filter_linear_mipmap; uniform sampler2D dirs : filter_linear_mipmap;
 uniform float tint=1.0;
-uniform float clear=0.85;        // from far off the living stand out from the ground: how much of the haze they are spared, and the colour they take on there
-uniform vec4 far_col : source_color=vec4(0.16,0.05,0.20,0.85);
+uniform float clear=0.45;        // seen from high up the living are spared this much of the haze. By the height of the camera, so that all in one picture are treated alike
 varying float live;
 uniform vec2 rig[8];            // side view (forward, up): hip, knee, hock, toe of the front pair, then the hind pair
 uniform float reach=0.5;        // m a foot travels on the ground, half of it
@@ -50,7 +49,7 @@ void vertex(){
 void fragment(){
 	vec4 s=texture(skin,UV); vec3 d=texture(dirs,UV).xyz*2.0-1.0;      // colour + gloss; which way the detailed shape faced, turned along with its part
 	NORMAL=normalize(ax*d.x+ay*d.y+az*d.z);
-	float d_=length(VERTEX), off=smoothstep(90.0,330.0,d_)*live; ALBEDO=mix(mix(s.rgb*mul,over.rgb,over.a),far_col.rgb,far_col.a*off);
+	float d_=length(VERTEX), off=smoothstep(50.0,260.0,CAMERA_POSITION_WORLD.y)*live; ALBEDO=mix(s.rgb*mul,over.rgb,over.a);
 	FOG=vec4(0.180,0.089,0.051,(1.0-exp(-0.0012*d_))*(1.0-clear*off));      // the haze of scripts/main.gd, its colour in linear light
-	 ROUGHNESS=1.0-0.75*s.a; SPECULAR=0.4;
+	ROUGHNESS=1.0-0.75*s.a; SPECULAR=0.4;
 }
