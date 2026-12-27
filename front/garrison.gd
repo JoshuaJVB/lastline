@@ -100,7 +100,6 @@ var takes := PackedInt32Array()  # the post a man on his way up will take over f
 var bitten := PackedFloat32Array()   # when he was last hurt
 var heat := PackedFloat32Array()     # fire coming in, per line and 8 m
 var lay := [0.0, 0.0]                # seconds men have kept their heads down; of those, on a stretch under steady fire
-var helped: Array = []               # tests: squads sent up to a sector short of men: when, where, which, was it resting, men
 var stuck := PackedByteArray()       # 1: down under steady fire, until it eases
 var brave := PackedFloat32Array()    # until when he is up because they are on him
 var ducks := PackedFloat32Array()    # until when he keeps his head down: he does not shoot, or badly
@@ -595,7 +594,7 @@ func _help(k: int, l: int, want: int) -> void:
 			var here := range(teams.size()).filter(func(n: int) -> bool: var e := teams[n]; return e.line == d and not e.resting and not e.ran and e.nerve > SHAKEN and not e.stays and absi(e.sec - k) <= 1 and e.men.size() >= 6 and e.relief < 0 and e.relieves < 0 and state[e.men[0]] == POST)
 			if here.size() > (1 if d == l + 1 else 0): t = here[0]; break
 	if t < 0 or want < 2: return
-	var rests := teams[t].resting; asked[k] = clock; var n := _up(t, l, k, HOLD); helped.append([clock, k, t, rests, n])
+	asked[k] = clock; _up(t, l, k, HOLD)
 
 func _forward(k: int) -> void:
 	var l := held[k] - 1
