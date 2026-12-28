@@ -13,6 +13,7 @@ ZONE, APART = 80.0, 100.0     # m along the way: how deep a killing ground is, a
 WORSE = 0.55         # a further killing ground must be at least this good, compared with the best
 CROSS, MOST = 3.0, 12.0       # machine guns that should bear on every part of a killing ground where the swarm runs as on open ground; more where it is denser, up to MOST
 SPACE = 20.0         # m between guns
+MAN = 3.0            # m of trench a rifleman takes, and ten rifles are worth a machine gun
 FORT = 150.0         # m a strongpoint covers the trenches with fire
 AREAS = {'breach': ('scarp', (-200, 190, -170, 260)), 'spur': ('scarp', (-300, -40, -330, 60)), 'canyon': ('scarp', (110, 440, -160, 420)), 'front': ('front', (-440, 440, -330, 100))}
 SHUT = {'breach': (-153, 142, -120, -60), 'spur': (-233, -138, -330, -255), 'canyon': (252, 382, -120, -40)}      # one opening at a time: the other two count as held
@@ -88,8 +89,9 @@ big = 3 if (AREA[1] - AREA[0]) * (AREA[3] - AREA[2]) > 250000 else 2      # coar
 m = inside & (flow > 0.12) & np.isfinite(d); m &= (np.arange(R)[:, None] % big == 0) & (np.arange(K)[None] % big == 0)
 tj, ti = np.nonzero(m); o_ = np.argsort(d[tj, ti]); tj, ti = tj[o_], ti[o_]; tx, tz, td, tw = gx[tj, ti], gz[tj, ti], d[tj, ti], dens[tj, ti]
 m = inside & dig & (STEEP < 0.9) | (inside & dig & ~free); m &= ((np.arange(R)[:, None] % big == 0) & (np.arange(K)[None] % big == 0)) | (nd.binary_dilation(~dig, iterations=1) & ((np.arange(R)[:, None] + np.arange(K)[None]) % 2 == 0) & (big == 2))
+fits = wide * (1 / SPACE + 1 / MAN / 10); swamped = (flow > 0.1) & (fits < CROSS * 900.0 / np.maximum(wide, 1))      # in the swarm's way, where the guns and rifles there is room for are fewer than the swarm that comes through calls for
 tight = nd.binary_dilation((wide < NARROW) & f & (over < 150), iterations=1, mask=free)      # the floor of a narrow way, wall to wall
-pj, pi = np.nonzero(m & ~tight); px, pz, pd = gx[pj, pi], gz[pj, pi], dl[pj, pi]
+pj, pi = np.nonzero(m & ~tight & ~swamped); px, pz, pd = gx[pj, pi], gz[pj, pi], dl[pj, pi]
 from concurrent.futures import ThreadPoolExecutor
 def look(ex, ez, tx, tz, **k):
     n = np.array_split(np.arange(len(ex)), 8)
