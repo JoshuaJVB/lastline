@@ -161,5 +161,5 @@ func _button(to: Control, what: String, does: Callable, on: bool) -> Button:
 
 func _words() -> void:
 	var c := int(f.ended if f.ended >= 0.0 else f.clock); info.text = "%d:%02d   Guardsmen %d of %d   Bugs killed %d%s" % [c / 60, c % 60, f.watch.alive(), f.watch.men.size(), f.horde.killed(), "\nThe trench has fallen" if f.ended >= 0.0 else ""]
-	ask.text = "Hide what they are after" if asked else "Tell me what they are after"; aim.visible = asked; ring.visible = asked and f.leaders() > 0 and f.mind.plan != null and f.mind.plan.on < 9 and f.ended < 0.0
+	ask.text = "Hide what they are after" if asked else "Tell me what they are after"; aim.visible = asked; ring.visible = asked and f.leaders() > 0 and f.mind.plan != null and f.mind.plan.on >= 0 and f.ended < 0.0
 	if asked: aim.text = f.mind.tell() if f.ended < 0.0 else ""; if ring.visible: ring.position = f.watch.threats[f.mind.plan.on].pos

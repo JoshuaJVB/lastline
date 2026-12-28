@@ -22,6 +22,7 @@ func _ready() -> void:
 	Main.sky(self, arg("shadows", "1") == "1")
 	ui = CanvasLayer.new(); add_child(ui)
 	info = _label(Control.PRESET_TOP_LEFT, Vector2(16, 12)); help = _label(Control.PRESET_BOTTOM_LEFT, Vector2(16, -136)); info.text = "The Guard is choosing its ground..."
+	var go := Button.new(); go.text = "Test field: carnifexes against a lascannon"; go.focus_mode = Control.FOCUS_NONE; go.add_theme_font_size_override("font_size", 16); go.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT); go.grow_horizontal = Control.GROW_DIRECTION_BEGIN; go.grow_vertical = Control.GROW_DIRECTION_BEGIN; go.offset_left = -18; go.offset_top = -150; go.offset_right = -18; go.offset_bottom = -150; go.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://scenes/trial.tscn")); ui.add_child(go)
 	cam = FlyCam.new(); cam.ground = func(_x: float, _z: float) -> float: return 0.0
 	cam.trench_z = func(_x: float) -> float: return 0.0
 	add_child(cam); cam.make_current(); cam.set_process(false)

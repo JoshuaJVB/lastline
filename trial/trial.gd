@@ -12,14 +12,14 @@ const PUSH := 1.1                # m/s2
 const CARNIFEXES := 2
 
 class Body:
-	var n: int; var kind: int; var slot := 0; var pos := Vector2.ZERO; var y := 0.0; var yaw := 0.0; var hp := 0.0; var began := 0.0; var alive := true; var fall := 0.0; var speed := 0.0; var goal := -1; var waits := true; var cool := 0.0; var struck := -9.0; var steps := 0.0; var hits := [0, 0, 0]; var died := 0.0; var trod := 0; var node: Node3D; var up := 0.0; var prey: Watch.Man; var look := 0.0
+	var n: int; var kind: int; var slot := 0; var pos := Vector2.ZERO; var y := 0.0; var yaw := 0.0; var hp := 0.0; var began := 0.0; var alive := true; var fall := 0.0; var speed := 0.0; var goal := -1; var waits := false; var cool := 0.0; var struck := -9.0; var steps := 0.0; var hits := [0, 0, 0]; var died := 0.0; var trod := 0; var node: Node3D; var up := 0.0; var prey: Watch.Man; var look := 0.0
 
 var land: TrialLand
 var watch: Watch
 var horde: Horde
 var mind: Mind
 var bodies: Array[Body] = []
-var inflow := 200.0              # bugs a second. The front has 1880 on 832 m, that would be 225 here
+var inflow := 25.0               # bugs a second. Measured: with 60 the numbers win whatever anybody decides; the front would come to 225 here
 var clock := 0.0
 var steps := 0
 var fixed := 0.0
@@ -46,9 +46,9 @@ func _ready() -> void:
 	for i in 3: _body(i, Vector2(-3 + 3 * i, -440), i)
 	for i in CARNIFEXES: _body(3, Vector2(-8 + 16 * i, -455), i)
 	if not led: for b in bodies: if b.kind < 3: b.alive = false; b.fall = 99.0
-	mind = Mind.new(); mind.setup(self, round_); if talk: mind.table()
+	mind = Mind.new(); mind.setup(self, round_); 
 	show_ = TrialShow.new(); add_child(show_); show_.start(self)
-	cam.ground = land.ground; cam.far_out = 330.0; cam.rear = -60.0; cam.set_tactical(true); cam.focus = Vector3(0, 0, -235); cam.dist = 165.0; cam._place(1.0); cam.set_process(true)
+	cam.ground = land.ground; cam.far_out = 330.0; cam.rear = -60.0; cam.set_tactical(true); cam.focus = Vector3(0, 0, -235 if at.y < -130.0 or at == Vector2.INF else -205); cam.dist = 165.0 if at.y < -130.0 or at == Vector2.INF else 205.0; cam._place(1.0); cam.set_process(true)
 	var t := arg("test", ""); if t != "": add_child((load("res://tests/%s.gd" % t) as GDScript).new())
 
 func _flat(_x: float, _z: float) -> float: return 0.0
@@ -58,12 +58,6 @@ func leaders() -> int: return bodies.filter(func(b: Body) -> bool: return b.kind
 func middle() -> Vector2:
 	var p := Vector2.ZERO; for b in bodies: if b.kind < 3 and b.alive: p += b.pos
 	return p / maxi(leaders(), 1)
-func ready_beasts() -> Array: return bodies.filter(func(b: Body) -> bool: return b.kind == 3 and b.alive and b.waits and b.pos.distance_to(mind.pos) < Mind.REACH)
-## The carnifex that is at this target; without one named, the healthiest that is waiting.
-func beast(on := -1) -> Body:
-	var best: Body
-	for b in bodies: if b.kind == 3 and b.alive and (b.goal == on if on >= 0 else b.waits and b.pos.distance_to(mind.pos) < Mind.REACH) and (best == null or b.hp > best.hp): best = b
-	return best
 
 func fire(o: Vector3, d: Vector3, far: float, punch: float, by: int) -> void:
 	horde.rays.append(Vector4(o.x, o.y, o.z, far)); horde.rays.append(Vector4(d.x, d.y, d.z, punch)); horde.shots.append([o, d, far, punch, by])
@@ -111,7 +105,7 @@ func _closest(p: Vector2, far: float) -> Watch.Man:
 ## A battering ram: slow to start, hard to turn, runs over whoever is in the way and does not stop for them. With nobody to tell it where, at whatever is closest.
 func _carnifex(b: Body, dt: float) -> void:
 	var told := leaders() > 0; b.cool -= dt; b.look -= dt
-	if not told and b.waits: b.waits = false; b.goal = -1
+	if not told: b.waits = false; b.goal = -1      # nobody tells it anything any more
 	var to := Vector2.ZERO; var hold := false
 	if b.waits:
 		to = mind.pos + Vector2(-8.0 + 16.0 * b.slot, -5.0) - b.pos; hold = to.length() < 2.5

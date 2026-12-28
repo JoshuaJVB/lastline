@@ -25,10 +25,12 @@ func plan_for(nm: String) -> Array:
 		"las_first": return [{"go": n, "bugs": "las", "beasts": "las", "silent": 8, "secs": 90}, {"go": n, "bugs": "all", "beasts": "all", "secs": 999}]
 		"las_beasts": return [{"go": n, "bugs": "all", "beasts": "las", "silent": 8, "secs": 90}, {"go": n, "bugs": "all", "beasts": "all", "secs": 999}]      # carnifexes at the lascannon while the bugs go for everything
 		"las_bugs": return [{"go": FAR, "bugs": "las", "beasts": "hold", "silent": 8, "secs": 75}, {"go": n, "bugs": "all", "beasts": "all", "secs": 999}]      # small ones rush it, carnifexes stay out of sight till it is silent
+		"split0": return [{"go": n, "bugs": "all", "beasts": "split", "who": 0, "secs": 999}]      # one carnifex at the lascannon, the other at the men
+		"split1": return [{"go": n, "bugs": "all", "beasts": "split", "who": 1, "secs": 999}]
 		"far_las": return [{"go": FAR, "bugs": "hold", "beasts": "hold", "led": 1500, "secs": 60}, {"go": n, "bugs": "all", "beasts": "las", "silent": 8, "secs": 90}, {"go": n, "bugs": "all", "beasts": "all", "secs": 999}]
 	push_error("no such plan " + nm); return []
 
-func all_out() -> bool: return at < order.size() and order[at].beasts == "all"
+func all_out() -> bool: return at < order.size() and order[at].beasts in ["all", "split"]
 func tell() -> String: return "fixed plan"
 
 func step(dt: float) -> void:
@@ -41,8 +43,9 @@ func step(dt: float) -> void:
 	if s.bugs == "all" or (s.bugs == "las" and not las_up): hz.going[0] = clock - _from_ + 0.01; hz.want[0] = Vector4(0, TrialLand.TRENCH, 0, 0)
 	elif s.bugs == "las": var l := watch.threats[8].pos; hz.going[0] = clock - _from_ + 0.01; hz.want[0] = Vector4(l.x, l.z, 8, 5.0)
 	for b in f.bodies: if b.kind == 3 and b.alive:
-		if s.beasts == "hold": continue
+		if s.beasts == "hold": b.waits = true; continue
 		if b.waits: b.waits = false; b.goal = -1; b.look = 0.0
 		if s.beasts == "las" and las_up: b.goal = 8
+		if s.beasts == "split" and las_up: b.goal = 8 if b.slot == s.who else -1
 	if (s.has("silent") and not las_up) or (s.has("led") and led() >= s.led and (there or not s.has("arrive"))) or since > s.secs: trace.append([snappedf(clock, 0.1), at, led()]); at = mini(at + 1, order.size() - 1); since = 0.0
 var _from_ := 0.0
