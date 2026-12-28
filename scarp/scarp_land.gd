@@ -9,6 +9,7 @@ const INNER := Vector2(245, 215)       # where the canyon lets go of whoever cam
 var sky := PackedByteArray()
 var stones := PackedByteArray()
 var left := PackedByteArray()
+var dug := PackedByteArray()          # how much the ground was dug up there
 var rocks := PackedFloat32Array()     # x, z, m across, one after the other
 
 func make(_s: int) -> void:
@@ -16,14 +17,17 @@ func make(_s: int) -> void:
 	for k in c: height[k] = raw.decode_s16(k * 2) / 400.0
 	sky = f.get_buffer(c); stones = f.get_buffer(c); left = f.get_buffer(c); rocks = f.get_buffer(f.get_32() * 12).to_float32_array()
 	var tr := f.get_buffer(f.get_32() * 8).to_float32_array(); for k in tr.size() / 2: trees.append(Vector3(tr[k * 2], 0, tr[k * 2 + 1]))
-	flags.resize(GW * ROWS); wood.resize(GW * ROWS); mask.resize(c); bed_kind.resize(c)
-	for k in rocks.size() / 3:      # a big rock is something to go round
+	flags.resize(GW * ROWS); wood.resize(GW * ROWS); mask.resize(c); bed_kind.resize(c); dug.resize(c)
+
+## Once nobody moves the rocks any more: a big one is something to go round.
+func settle() -> void:
+	for k in rocks.size() / 3:
 		var s := rocks[k * 3 + 2]; if s < 1.6: continue
 		var p := cell_of(Vector2(rocks[k * 3], rocks[k * 3 + 1])); flags[p.y * GW + p.x] = int(s)
 
 func show_ground() -> void:
 	mats.ground = Shapes.mat("res://scarp/scarp.gdshader"); var c := W * DEEP; var px := PackedByteArray(); px.resize(c * 4)
-	for k in c: px[k * 4] = sky[k]; px[k * 4 + 1] = stones[k]; px[k * 4 + 2] = left[k]
+	for k in c: px[k * 4] = sky[k]; px[k * 4 + 1] = stones[k]; px[k * 4 + 2] = left[k]; px[k * 4 + 3] = dug[k]
 	mats.ground.set_shader_parameter("hm", ImageTexture.create_from_image(Image.create_from_data(W, DEEP, false, Image.FORMAT_RF, height.to_byte_array())))
 	mats.ground.set_shader_parameter("marks", ImageTexture.create_from_image(Image.create_from_data(W, DEEP, false, Image.FORMAT_RGBA8, px)))
 	mats.ground.set_shader_parameter("skin", _array("c")); mats.ground.set_shader_parameter("dirs", _array("n"))

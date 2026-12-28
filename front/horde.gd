@@ -30,7 +30,7 @@ var guns_changed := true
 var prefill := 0.045
 var gants := 0.22                    # share of the swarm that are termagants. Ours
 var aims := 0.015                    # chance that a termagant's shot hits a man in a trench 40 m away. Ours
-var wide := 0.0                      # half the width of the test field, 0 = the whole front, below 0 = open ground with nobody on it (scarp/)
+var wide := 0.0                      # half the width of the test field, 0 = the whole front, below 0 = open ground (scarp/)
 var darts: MultiMeshInstance3D       # their shots, written by the shader
 const DARTS := 4096                  # as in the shader
 const OUT := 39104 + MEN * 8 + 16
@@ -88,7 +88,10 @@ func _step_gpu(dt: float, data: PackedByteArray, sent: Array, look: bool) -> voi
 	elif _slice >= 0: p.append([8, band, _slice]); _slice += 1; done = _slice == SLICES
 	if done: _slice = -1
 	p += [[0, c], [1, n]]
-	if wide < 0.0 and first and _frame == 1: for i in 1600: p.append([2, band])      # every way has to be known before the first step
+	if wide < 0.0 and first and _frame == 1:
+		for i in 1600: p.append([2, band])      # every way has to be known before the first step
+		p.append([14, c])
+	if wide < 0.0 and men.size(): p.append([13, MEN])
 	for i in 8: p.append([2, band])
 	if not sent.is_empty(): p += [[5, n], [12, 256], [6, n]]
 	p += [[7, n], [9, n], [11, BIGS], [10, MEN]]; _dispatch(p, dt)

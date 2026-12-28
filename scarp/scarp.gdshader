@@ -16,7 +16,7 @@ void vertex(){
 	NORMAL=normalize(vec3(H(p.xz-vec2(1,0))-H(p.xz+vec2(1,0)),2.0,H(p.xz-vec2(0,1))-H(p.xz+vec2(0,1))));
 }
 void fragment(){
-	vec3 t=textureLod(marks,uv(w.xz),0.0).rgb; vec2 e=vec2(1.0,0.0); float far=length(VERTEX), away=smoothstep(90.0,420.0,far);
+	vec4 t=textureLod(marks,uv(w.xz+(n(w.xz*0.9)-0.5)*1.2),0.0); vec2 e=vec2(1.0,0.0); float far=length(VERTEX), away=smoothstep(90.0,420.0,far);
 	vec3 g=normalize(vec3(H(w.xz-e.xy)-H(w.xz+e.xy),2.0,H(w.xz-e.yx)-H(w.xz+e.yx)));
 	float big=n(w.xz*0.017)*0.6+n(w.xz*0.045+9.0)*0.4, mid=n(w.xz*0.23+3.0), fine=n(w.xz*1.3);
 	// open ground: pale dust, darker crusted patches, what grass is left
@@ -31,8 +31,10 @@ void fragment(){
 	q.rgb=mix(q.rgb,vec3(0.50),away*0.8); k=smoothstep(0.15,0.85,k+(q.a-c.a)*0.6*(1.0-abs(2.0*k-1.0)));
 	a=mix(a,q.rgb*mix(vec3(0.40,0.33,0.255)*(0.75+0.5*mid),vec3(0.50,0.48,0.44),river),k); s=mix(s,(qd.xy-0.5)*2.0,k); open=mix(open,qd.z,k);
 	vec3 nn=normalize(g+(normalize(vec3(g.y,-g.x,0.0))*s.x+normalize(vec3(0.0,-g.z,g.y))*s.y)*1.0*(1.0-0.7*away));
+	// dug earth: dark and broken, over whatever was there; no rock where men have dug
+	float dug=smoothstep(0.15,0.75,t.a+(fine-0.5)*0.25); if(dug>0.004){ vec4 m=texture(skin,vec3(w.xz/3.5,2.0)), md=texture(dirs,vec3(w.xz/3.5,2.0)); a=mix(a,mix(m.rgb,far_c,away*0.8)*mix(vec3(0.27,0.215,0.165),vec3(0.13,0.105,0.085),smoothstep(0.7,1.0,t.a)),dug); open=mix(open,md.z,dug); }
 	// rock: laid on from the side. Beds one over the other, hard ones stand out and are paler, soft ones lie back in the shade; joints down through them
-	float rock=smoothstep(0.80,0.66,g.y+(mid-0.5)*0.12);
+	float rock=smoothstep(0.80,0.66,g.y+(mid-0.5)*0.12)*(1.0-dug);
 	if(rock>0.004){
 		vec3 b=pow(abs(g),vec3(4.0)); b.y*=0.35; b/=b.x+b.y+b.z; float y=w.y+2.2*n(w.xz*0.03)+0.8*n(w.xz*0.35); float along=abs(g.x)>abs(g.z)?w.z:w.x; vec2 up=vec2(0.0,1.0);
 		vec4 r=texture(skin,vec3(w.zy/7.0,2.0))*b.x+texture(skin,vec3(w.xy/7.0,2.0))*b.z+texture(skin,vec3(w.xz/7.0,2.0))*b.y; vec4 rd=texture(dirs,vec3(w.zy/7.0,2.0))*b.x+texture(dirs,vec3(w.xy/7.0,2.0))*b.z+texture(dirs,vec3(w.xz/7.0,2.0))*b.y;
