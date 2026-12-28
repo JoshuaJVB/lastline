@@ -152,8 +152,8 @@ func tell_ammo(what: String, k: int) -> void:
 	_say(plan.where(k) + ": a machine gun is out of ammunition" if what == "gun" else plan.where(k) + ": the ammunition dump is lost" if what == "dump" else "Strongpoint %d is out of ammunition" % (k + 1))
 var _told := {}
 func tell_nerve(what: String, k: int) -> void:
-	if clock - _told.get(what + str(k), -99.0) < (40.0 if what == "pinned" else 12.0): return
-	_told[what + str(k)] = clock; _say(plan.where(k) + ": " + ("pinned down by fire" if what == "pinned" else "a squad breaks and runs" if what == "ran" else "a squad has rallied"))
+	var key := what + plan.where(k); if clock - _told.get(key, -99.0) < (40.0 if what == "pinned" else 12.0): return
+	_told[key] = clock; _say(plan.where(k) + ": " + ("pinned down by fire" if what == "pinned" else "a squad breaks and runs" if what == "ran" else "a squad has rallied"))
 func tell_crew(what: String, n: int, c: Garrison.Crew) -> void:
 	_say(("Battery %d: a gun crew is dead" % ((n - plan.mortars.size()) / 4 + 1) if c.field else plan.near_name(plan.mortars[n]) + ": a mortar crew is dead") if what == "dead" else plan.near_name(plan.mortars[n]) + ": a mortar crew leaves its pit")
 func tell_brood(what: String, k: int, kind: int) -> void:

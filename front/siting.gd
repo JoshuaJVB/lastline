@@ -79,7 +79,8 @@ func _refit() -> void:
 	for u in guns:
 		if u.fort >= 0: set_up(u, u.pit); continue
 		var l := lines[0]; var h := 0; var bd := 1e9; var q := Vector2(u.pos.x, u.pos.z)      # a little out of the trench towards the enemy, on the undug edge
-		for n in lines.size(): for k in lines[n].size(): var d := lines[n][k].distance_squared_to(q); if d < bd: bd = d; l = lines[n]; h = k
+		for n in lines.size(): for k in lines[n].size():
+			var d := lines[n][k].distance_squared_to(q); if d < bd and _high(lines[n][k]) - land.ground(lines[n][k].x, lines[n][k].y) < 2.0: bd = d; l = lines[n]; h = k      # Ours: not where the trench cuts deep through the lip of a cliff
 		u.pos = Vector3(l[h].x, _high(l[h]) + EYE + 0.1, l[h].y)
 func _high(p: Vector2) -> float: return _base[int(p.y + 500) * Field.W + int(p.x + 450)]
 func _enemy(n: int, h: int) -> Vector2: return _to[n][h] if n < _to.size() else Vector2.ZERO
@@ -125,6 +126,7 @@ func _wards() -> void:
 				var c := cell(p + o); if c in e.cells: continue
 				var low := 1e9; for j in 4: for i in 4: low = minf(low, land.ground(c % Horde.CW * 8.0 - 449.0 + i * 2.0, c / Horde.CW * 8.0 - 499.0 + j * 2.0))
 				if low > _high(p) - 5.0: e.cells.append(c)
+		if e.cells.is_empty(): for p in e.path: if not cell(p) in e.cells: e.cells.append(cell(p))      # all of it is on the lip: then those it runs through
 	bays_n = n
 
 ## The dug line of a stretch, as runs of points.
