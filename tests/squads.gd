@@ -20,7 +20,7 @@ func _process(_d: float) -> void:
 	was = g.pos.duplicate(); st = g.state.duplicate()
 	for o in g.posts.size(): var a := g.posts[o].man; if a >= 0 and (g.post[a] != o or g.state[a] == Garrison.NONE): _no("post", "post %d says man %d, he says %d, state %d" % [o, a, g.post[a], g.state[a]])
 	for i in Garrison.MAX:
-		if g.state[i] == Garrison.POST and g.post[i] < 0 and g.team[i] >= 0 and g.takes[i] < 0: lost_for[i] = lost_for.get(i, 0.0) + 0.0333; if lost_for[i] > 6.0 and lost_for[i] < 6.04: _no("lost", "man %d of squad %d at %s, line held %d, home %d" % [i, g.team[i], g.pos[i], g.held[Garrison.sec_of(g.pos[i].x)], g.teams[g.team[i]].home])
+		if g.state[i] == Garrison.POST and g.post[i] < 0 and g.team[i] >= 0 and g.takes[i] < 0: lost_for[i] = lost_for.get(i, 0.0) + 0.0333; if lost_for[i] > 6.0 and lost_for[i] < 6.04: _no("lost", "man %d of squad %d at %s, line held %d, home %d" % [i, g.team[i], g.pos[i], g.held[g.sec_of(g.pos[i].x)], g.teams[g.team[i]].home])
 		else: lost_for.erase(i)
 	for t in g.teams.size(): for i in g.teams[t].men: if g.team[i] != t or g.state[i] == Garrison.NONE: _no("squad", "squad %d has man %d, who is in %d" % [t, i, g.team[i]])
 	if m.fight.clock < float(m.arg("secs", "120")): return

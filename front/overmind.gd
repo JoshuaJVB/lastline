@@ -75,7 +75,7 @@ var log: Array = []              # tests: of every one that fell: when, kind, on
 var rng := RandomNumberGenerator.new()
 
 func setup(battle: Battle, seed_: int) -> void:
-	b = battle; land = b.land; men = b.men; horde = b.horde; rng.seed = seed_ + 5000
+	b = battle; land = b.land; men = b.men; horde = b.horde; rng.seed = seed_ + 5000; if not b.led: return
 	for n in BRANCHES: var r := Branch.new(); r.n = n; r.home = -330.0 + 220.0 * n; branches.append(r); _brood(GUN, n)
 	for i in FIGHTERS.size(): _brood(FIGHTERS[i], i % BRANCHES)
 	for u in broods: _arrive(u); u.wait = 0.0
@@ -103,7 +103,7 @@ func _where() -> int:
 	var best := 0; var least := 1e9
 	for r in branches:
 		var here := 0; for u in broods: here += int(u.kind != GUN and u.branch == r.n and living(u) > 0)
-		var few := 0; for k in Garrison.SECS: if absf(Garrison.mid(k) - r.home) < 110.0: few += men.men_of(mini(men.held[k], Garrison.LAST), k).size()
+		var few := 0; for k in men.SECS: if absf(men.mid(k) - r.home) < 110.0: few += men.men_of(mini(men.held[k], Garrison.LAST), k).size()
 		var v := here * 60.0 + few + rng.randf() * 10.0; if v < least: least = v; best = r.n
 	return best
 
@@ -112,7 +112,7 @@ func hurt(n: int, d: float, by := 0) -> void:      # by: 0 bullets, 1 shells
 	s.hp -= d; s.wounds[by] += d; broods[s.brood].bled += d; if s.hp > 0.0: return
 	log.append([clock, s.kind, broods[s.brood].mode if broods[s.brood].mode != IN else (IN if s.charge else WAIT), b.hold_z(s.pos.x) - s.pos.y, s.wounds.duplicate(), s.kills, s.n])
 	s.alive = false; s.fall = 0.0; s.charge = false; did["warriors lost"] += 1
-	if living(broods[s.brood]) == 0: did["broods lost"] += 1; broods[s.brood].wait = RETURN; b.tell_brood("dead", Garrison.sec_of(s.pos.x), broods[s.brood].kind)
+	if living(broods[s.brood]) == 0: did["broods lost"] += 1; broods[s.brood].wait = RETURN; b.tell_brood("dead", men.sec_of(s.pos.x), broods[s.brood].kind)
 
 func burst(p: Vector3, r: float, d: float) -> void:
 	for s in beasts: if s.alive and s.pos.distance_to(Vector2(p.x, p.z)) < r + 0.8: hurt(s.n, d, 1)
@@ -159,8 +159,8 @@ func _goal(u: Brood, r: Branch) -> Vector2:
 
 ## Against the strongpoints there is a choice: with enough bugs the one ahead is stormed; else past it, on the side fewer guns can hit.
 func _aim(r: Branch) -> Vector4:
-	var k := Garrison.sec_of(r.place.x); if men.held[k] != Garrison.LAST: return _weak(r) if pins and men.held[k] < Garrison.LAST else Vector4()
-	var n := Garrison.fort_of(k); var f := b.plan.forts[n]
+	var k := men.sec_of(r.place.x); if men.held[k] != Garrison.LAST: return _weak(r) if pins and men.held[k] < Garrison.LAST else Vector4()
+	var n := men.fort_of(k); var f := b.plan.forts[n]
 	if r.waiting > STORM * men.men_of(Garrison.LAST, k).size(): return Vector4(f.c.x, f.c.y, 1, 0)
 	var best := Vector4(); var least := 1e9
 	for g: int in [n - 2, n]:
@@ -210,7 +210,7 @@ func _move(u: Brood, dt: float) -> void:
 		return
 	var r := branches[u.branch]; u.plan -= dt
 	if r.lead == u.q:
-		var h := men.held[Garrison.sec_of(u.pos.x)]
+		var h := men.held[men.sec_of(u.pos.x)]
 		if h != r.line and r.rush <= 0.0: u.plan = minf(u.plan, 1.0); r.line = h
 	elif r.place.distance_to(u.place) > 30.0 and u.place != Vector2.INF and r.forward: u.plan = minf(u.plan, 2.0)
 	u.bled = maxf(u.bled - 12.0 * dt, 0.0)
@@ -328,7 +328,7 @@ func _strike(s: Beast) -> void:
 	if left > 1: for i in Garrison.MAX: if i != s.prey and (men.state[i] == Garrison.POST or men.state[i] == Garrison.GO) and absf(men.pos[i].x - s.pos.x) < ARM[s.kind] and Vector2(men.pos[i].x, men.pos[i].z).distance_to(s.pos) < ARM[s.kind]: hit.append(i); if hit.size() >= left: break
 	for i: int in hit: if men.hurt(i, HURTS[s.kind]): did["men cut down"] += 1; s.kills += 1
 	if men.state[s.prey] != Garrison.POST and men.state[s.prey] != Garrison.GO: s.prey = -1; s.look = 0.0
-	if broods[s.brood].quiet == 0.0 and s.kills == 1: b.tell_brood("in", Garrison.sec_of(s.pos.x), s.kind)
+	if broods[s.brood].quiet == 0.0 and s.kills == 1: b.tell_brood("in", men.sec_of(s.pos.x), s.kind)
 
 # --- the gun broods
 

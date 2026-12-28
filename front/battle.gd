@@ -13,6 +13,8 @@ var land: Land
 var plan: Defence
 var horde: Horde
 var men: Garrison
+var what := "front"
+var led := true                  # the hive has Warriors. False = open ground, the land leads the swarm (horde.wide)
 var clock := 0.0
 var steps := 0
 var hive: Overmind
@@ -60,7 +62,7 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 	land = l; plan = p; rng.seed = seed_
 	land.nav.region = Rect2i(0, 0, Field.GW, Land.ROWS); land.nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS; land.nav.update()
 	for k in land.flags.size(): land.flags[k] = land.wood[k]
-	horde = Horde.new(); horde.gants = gants; horde.aims = aims; add_child(horde); horde.setup(land); _mats.append(horde.darts.material_override); horde.on_shots = _landed; horde._frame = seed_ * 100003 % 1000000007
+	land.settle(); horde = Horde.new(); horde.wide = 0.0 if led else -1.0; horde.gants = gants; horde.aims = aims; add_child(horde); horde.setup(land); _mats.append(horde.darts.material_override); horde.on_shots = _landed; horde._frame = seed_ * 100003 % 1000000007
 	(horde.material_override as ShaderMaterial).set_shader_parameter("tint", 0.0)
 	horde.prefill = inflow * 20.0 / horde.n
 	_men = _multi(Shapes.guard(), Garrison.MAX, "res://shaders/guard.gdshader"); _dead = _multi(Shapes.guard(), 1200, "res://shaders/guard.gdshader")
@@ -145,7 +147,7 @@ func corpse(p: Vector3) -> void:
 func tell(what: String, k: int, l: int) -> void:
 	if l < 0: _say("Strongpoint %d " % (k + 1) + {"cut off": "is cut off", "reached": "can be reached again", "lost": "has fallen", "manned": "is manned again"}[what]); return
 	var line: String = ["front", "second", "third", "fourth", "last"][l] + " line"; var s := "Sector %d " % (k + 1)
-	if l == Garrison.LAST: line = "strongpoint %d" % (Garrison.fort_of(k) + 1) + (" has fallen" if what == "broken" else "")
+	if l == Garrison.LAST: line = "strongpoint %d" % (men.fort_of(k) + 1) + (" has fallen" if what == "broken" else "")
 	_say(s + {"back": "falls back to the %s", "forward": "goes forward to retake the %s", "taken": "has retaken the %s", "failed": "fails to retake the %s", "broken": "is gone: %s"}[what] % line)
 func tell_ammo(what: String, k: int) -> void:
 	_say("Sector %d: a machine gun is out of ammunition" % (k + 1) if what == "gun" else "Sector %d: the ammunition dump is lost" % (k + 1) if what == "dump" else "Strongpoint %d is out of ammunition" % (k + 1))
@@ -201,10 +203,10 @@ func _explode(p: Vector3, r: float, heavy: bool) -> void:
 # --- the mortars: quick and exact on ground worked out beforehand; anywhere else somebody has to see it, and the first shells fall wide
 
 func _safe(x: float, z: float) -> bool:      # no shells on a trench our men are in, or are on their way to
-	var k := Garrison.sec_of(x); var h := men.held[k]
+	var k := men.sec_of(x); var h := men.held[k]
 	if men.push[k] >= 0.0: h -= 1
 	for n in plan.forts.size(): if men.gone[n] == 0 and Vector2(x, z).distance_to(plan.forts[n].c) < 28.0: return false
-	return z < plan.z_at(mini(h, Garrison.LAST), clampf(x, -439, 439)) - (14.0 if h < Garrison.LAST else 32.0)
+	return z < plan.z_at(mini(h, Garrison.LAST), clampf(x, 1 - plan.HALF, plan.HALF - 1)) - (14.0 if h < Garrison.LAST else 32.0)
 
 func _mortars(dt: float) -> void:
 	for q in _tubes.size():
@@ -212,7 +214,7 @@ func _mortars(dt: float) -> void:
 		var hands := men.serving(q); if hands == 0: t.cool = 1.0; t.cell = -1; continue
 		t.cool = 2.0 / hands * TUBE_EVERY * rng.randf_range(0.8, 1.2); var best := 7.0; var cell := -1
 		for n in 26:                            # what the men report: crowds in the open, or in a trench they have lost
-			var x := clampf(t.pos.x + rng.randf_range(-230, 230), -436, 436); var k := Garrison.sec_of(x); var z := plan.z_at(mini(men.held[k], Garrison.LAST), x) - rng.randf_range(15, 150)
+			var x := clampf(t.pos.x + rng.randf_range(-230, 230), 4 - plan.HALF, plan.HALF - 4); var k := men.sec_of(x); var z := plan.z_at(mini(men.held[k], Garrison.LAST), x) - rng.randf_range(15, 150)
 			if not _safe(x, z): continue
 			var c := int((z + 500) / 8) * Horde.CW + int((x + 450) / 8); var v: float = horde.coarse[c] * (1.6 if c == t.cell else 1.0)
 			if v > best: best = v; cell = c
@@ -237,13 +239,13 @@ func _batteries(dt: float) -> void:
 		if ready.is_empty(): b.cool = 2.0; continue
 		b.cool = SALVO_EVERY * rng.randf_range(0.85, 1.15); var best := 40.0; var at := Vector2.INF; var seen := true
 		for n in 40:
-			var x := clampf(b.x + rng.randf_range(-260, 260), -432, 432); var z := hold_z(x) - rng.randf_range(35, 210); var v := 0.0; var c := int((z + 500) / 8) * Horde.CW + int((x + 450) / 8)
+			var x := clampf(b.x + rng.randf_range(-260, 260), 8 - plan.HALF, plan.HALF - 8); var z := hold_z(x) - rng.randf_range(35, 210); var v := 0.0; var c := int((z + 500) / 8) * Horde.CW + int((x + 450) / 8)
 			for j in range(-1, 2): for i in range(-1, 2): v += horde.coarse[clampi(c + j * Horde.CW + i, 0, Horde.CW * Horde.CH - 1)]
 			if v > best: best = v; at = Vector2(x, z + 8.0)      # they will have come on a little by the time it lands
 		if at == Vector2.INF:
 			seen = false; best = 0.0
 			for n in 30:
-				var x := clampf(b.x + rng.randf_range(-200, 200), -425, 425); var z := maxf(hold_z(x) - rng.randf_range(130, 240), -470.0); var g := land.ground(x, z)
+				var x := clampf(b.x + rng.randf_range(-200, 200), 15 - plan.HALF, plan.HALF - 15); var z := maxf(hold_z(x) - rng.randf_range(130, 240), -470.0); var g := land.ground(x, z)
 				var low := (land.ground(x - 14, z) + land.ground(x + 14, z) + land.ground(x, z - 14) + land.ground(x, z + 14)) * 0.25 - g + (3.0 if land.in_wood(x, z) else 0.0)
 				if low > best: best = low; at = Vector2(x, z)
 			if at == Vector2.INF: continue
@@ -252,7 +254,7 @@ func _batteries(dt: float) -> void:
 			var p := at + Vector2((g - 1.5) * 13.0 + rng.randf_range(-6, 6), rng.randf_range(-9, 9)); var wait := g * 0.25 + rng.randf() * 0.15; _cues.append([clock + wait, b.first + g])
 			if _safe(p.x, p.y + 10.0): shell(Vector3(p.x, 0, p.y), FIELD_R, FLIGHT + wait, false)
 
-func hold_z(x: float) -> float: var h := men.held[Garrison.sec_of(x)]; return plan.z_at(h, x) if h < Garrison.LINES else plan.z_at(Garrison.LAST, x) + 60.0
+func hold_z(x: float) -> float: var h := men.held[men.sec_of(x)]; return plan.z_at(h, x) if h < Garrison.LINES else plan.z_at(Garrison.LAST, x) + 60.0
 
 func step(dt: float) -> void:
 	clock += dt; steps += 1
@@ -261,11 +263,11 @@ func step(dt: float) -> void:
 	men.step(dt); _mortars(dt); _batteries(dt)
 	for k in range(_shells.size() - 1, -1, -1):
 		if clock >= _shells[k][0]: _explode(_shells[k][1], _shells[k][2], _shells[k][3]); _shells.remove_at(k)
-	hive.step(dt)
+	if led: hive.step(dt)
 	_look -= dt; if _look <= 0.0: _look = 1.5; horde.guns_changed = true      # what the men can see changes as they come and go
 	horde.spawn_p = clampf(inflow * dt / maxf(horde.ready_(), 1.0), 0.0, 1.0) if clock > 0.3 else 0.0
 	horde.step(dt)
-	if not over: over = men.held.count(Garrison.LINES) == Garrison.SECS; if over: news.append("The front is gone")
+	if not over: over = men.held.count(Garrison.LINES) == men.SECS; if over: news.append("The %s is gone" % what)
 
 func _process(delta: float) -> void:
 	if not paused: for i in int(rate): step(minf(delta, 1.0 / 30.0) if fixed <= 0.0 else fixed)
@@ -274,7 +276,7 @@ func _process(delta: float) -> void:
 ## Where the worst of it is right now.
 func hottest() -> Vector3:
 	var best := -1.0; var at := Vector3.ZERO
-	for k in Garrison.SECS:
-		var h := mini(men.held[k], Garrison.LAST); var v: float = men.bugs[h][k] + (120.0 if men.push[k] >= 0.0 else 0.0) + (150.0 if clock - men.fell[k] < 15.0 else 0.0) + (150.0 if men.fled.any(func(e: Array) -> bool: return e[2] == k and clock - e[0] < 12.0) else 0.0); var x := Garrison.mid(k)
+	for k in men.SECS:
+		var h := mini(men.held[k], Garrison.LAST); var v: float = men.bugs[h][k] + (120.0 if men.push[k] >= 0.0 else 0.0) + (150.0 if clock - men.fell[k] < 15.0 else 0.0) + (150.0 if men.fled.any(func(e: Array) -> bool: return e[2] == k and clock - e[0] < 12.0) else 0.0); var x := men.mid(k)
 		if v > best: best = v; at = Vector3(x, 0, plan.z_at(h, x) - 6.0)
 	return at

@@ -23,7 +23,7 @@ func _ready() -> void:
 	ui = CanvasLayer.new(); add_child(ui)
 	info = _label(Control.PRESET_TOP_LEFT, Vector2(16, 12)); help = _label(Control.PRESET_BOTTOM_LEFT, Vector2(16, -136)); info.text = "The Guard is choosing its ground..."
 	var up := -150.0
-	for to: Array in [["Test field: carnifexes against a lascannon", "res://scenes/trial.tscn"], ["New ground: the cliff wall", "res://scenes/scarp.tscn"]]:
+	for to: Array in _doors():
 		var go := Button.new(); go.text = to[0]; go.focus_mode = Control.FOCUS_NONE; go.add_theme_font_size_override("font_size", 16); go.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT); go.grow_horizontal = Control.GROW_DIRECTION_BEGIN; go.grow_vertical = Control.GROW_DIRECTION_BEGIN; go.offset_left = -18; go.offset_right = -18; go.offset_top = up; go.offset_bottom = up; up -= 42.0
 		go.pressed.connect(_open.bind(to[1])); ui.add_child(go)
 	cam = FlyCam.new(); cam.ground = func(_x: float, _z: float) -> float: return 0.0
@@ -32,12 +32,18 @@ func _ready() -> void:
 	if arg("land", "") != "" and number == 1: number = int(arg("land", str(number)))
 	await get_tree().process_frame; await get_tree().process_frame
 	var t := Time.get_ticks_msec()
-	land = Land.new(); add_child(land); land.make(number); var t1 := Time.get_ticks_msec()
-	plan = Defence.new(); plan.plan(land); var t2 := Time.get_ticks_msec(); land.show_ground(); land.show_trees(); _build(); took = Time.get_ticks_msec() - t; print("FRONT times land %d plan %d show %d ms" % [t1 - t, t2 - t1, took - (t2 - t)])
+	land = _new_land(); add_child(land); land.make(number); var t1 := Time.get_ticks_msec()
+	plan = Defence.new(); _wants(plan); plan.plan(land); land.dug_by(plan); var t2 := Time.get_ticks_msec(); land.show_ground(); land.show_trees(); _build(); took = Time.get_ticks_msec() - t; print("FRONT times land %d plan %d show %d ms" % [t1 - t, t2 - t1, took - (t2 - t)])
 	cam.ground = land.ground; cam.trench_z = func(x: float) -> float: return plan.z_at(0, x)
 	cam.far_out = 700.0; cam.rear = 880.0; cam.set_tactical(true); overview(); cam._place(1.0); cam.set_process(true); _overlay(); show_view(0); _battle()
 	help.text = "Left click a shell (test tool)   - / + smaller or bigger flood   J where the fighting is worst   V gun cover / mortars / off\nN another land   R again   L the two-trench test   Space pause   T speed   H hide text\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera\nTop right: men in each sector: point at a box to see that trench on the ground, click to go there; hold Alt to point at trenches on the ground; the line under them is ammunition, red when short\nA sector turns from green to orange as its men lose their nerve"
 	var tst := arg("test", ""); if tst != "": add_child((load("res://tests/%s.gd" % tst) as GDScript).new())
+
+# what another place has to itself: scarp/scarp.gd
+func _new_land() -> Land: return Land.new()
+func _wants(_p: Defence) -> void: pass
+func _rules(_b: Battle) -> void: pass
+func _doors() -> Array: return [["Test field: carnifexes against a lascannon", "res://scenes/trial.tscn"], ["New ground: the cliff wall", "res://scenes/scarp.tscn"]]
 
 func overview() -> void: cam.set_tactical(true); cam.focus = Vector3(0, 0, -200); cam.dist = 500.0; cam.turn = 0.0      # all of the front, and the ground the swarm gathers on
 
@@ -80,9 +86,9 @@ func _build() -> void:
 		else:
 			roofs.append(Transform3D(turn, Vector3(y.mid.x, top + 2.0, y.mid.y)))
 			for a: float in [-4.6, 4.6]: var q := y.mid + t * a + y.out * 2.35; doors.append(Transform3D(turn, Vector3(q.x, top + 0.7, q.y)))
-	for d in plan.dumps.slice(0, 4):
+	for d in plan.dumps.slice(0, plan.BATTERIES):
 		for a in 14: heaps.append(Transform3D(Basis(Vector3.UP, 0.1 * sin(a * 3.0)), plan.at(Vector2(d.x + a % 5 * 1.3 - 2.6, d.z + a / 5 * 1.2 - 1.2), 0.4 + 0.75 * float(a % 3 == 1))))
-	for d in plan.aid.slice(0, 4):
+	for d in plan.aid.slice(0, plan.BATTERIES):
 		for a in 3: canvas.append(Transform3D(Basis(Vector3.UP, 0.06 * a), plan.at(Vector2(d.x + (a - 1) * 6.0, d.z - 3.0), 1.3)))
 	for g in plan.camp.size() / 10: var c := plan.camp[g * 10 + 2]; for a: float in [-2.6, 2.6]: canvas.append(Transform3D(Basis(Vector3.UP, 1.57), plan.at(Vector2(c.x + a, c.z + 7.0), 1.3)))
 	for w in plan.wire:
@@ -118,7 +124,7 @@ func _overlay() -> void:
 
 var note := ""
 func _battle() -> void:
-	fight = Battle.new(); fight.gants = float(arg("gants", str(fight.gants))); fight.aims = float(arg("aims", str(fight.aims))); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.belt = float(arg("belt", "0")); fight.idle = arg("idle", "") != ""; fight.fear = arg("fear", "1") == "1"; fight.nervy = float(arg("nervy", "1")); fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
+	fight = Battle.new(); _rules(fight); fight.gants = float(arg("gants", str(fight.gants))); fight.aims = float(arg("aims", str(fight.aims))); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.belt = float(arg("belt", "0")); fight.idle = arg("idle", "") != ""; fight.fear = arg("fear", "1") == "1"; fight.nervy = float(arg("nervy", "1")); fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
 	strip = Strip.new(fight); strip.cam = cam; strip.set_anchors_preset(Control.PRESET_TOP_RIGHT); strip.position += Vector2(-352, 24); ui.add_child(strip)
 	news = _label(Control.PRESET_TOP_RIGHT, Vector2(-392, 132)); news.add_theme_font_size_override("font_size", 14)
 

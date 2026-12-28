@@ -35,7 +35,7 @@ func _ready() -> void:
 				seen += int(men >= 3)
 			if seen < 3: continue
 			var w := f.hive.branches[f.hive.broods[int(d[a[0] + 12])].branch]; var kind := ("rush " if w.rush > 0.0 else "no rush ") + ("still" if sp < 1.5 else "slow" if sp < 4.0 else "running"); tot[kind] = tot.get(kind, 0) + a.size()
-			if a.size() > wn and sp < 4.0: wn = a.size(); worst = c; info = _where(f, l, h, d, a) + "%s, %.1f m/s, %.1f m up, held line %d, %d m from it, rush clock %.1f, waiting %d" % [kind, sp, up, f.men.held[Garrison.sec_of(d[a[0]])], f.hold_z(d[a[0]]) - d[a[0] + 2], w.rush, w.waiting]
+			if a.size() > wn and sp < 4.0: wn = a.size(); worst = c; info = _where(f, l, h, d, a) + "%s, %.1f m/s, %.1f m up, held line %d, %d m from it, rush clock %.1f, waiting %d" % [kind, sp, up, f.men.held[f.men.sec_of(d[a[0]])], f.hold_z(d[a[0]]) - d[a[0] + 2], w.rush, w.waiting]
 		if wn > 60 and m.arg("say", "") != "": print("FIGHT  %d s: %d %s" % [f.clock, wn, info])
 		if wn > maxi(best, 40) and pics < 3 and m.arg("shots", "") != "":
 			best = wn; pics += 1; var p := Vector3(worst.x * 8 - 446.0, 0, worst.y * 8 - 496.0); m.cam.focus = p + Vector3(0, 0, 14); m.cam.dist = 75.0

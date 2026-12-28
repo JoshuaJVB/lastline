@@ -117,6 +117,9 @@ rocks = np.stack([j_ for j_ in (X[j, i] + rng.random(len(j)), Z[j, i] + rng.rand
 stand = noise(75, 2) + 0.35 * noise(18); grow = 0.030 * ss(0.95, 1.5, stand) * ss(0.45, 0.2, steep) * (1 - np.clip(on * 3, 0, 1)) * (stones < 0.1) * np.where(Z < -120, 0.5, 1.0)
 j, i = np.nonzero(rng.random((D, W)) < grow + 0.00012 * (steep < 0.4) * (on < 0.1) * (stones < 0.1)); trees = np.stack([X[j, i], Z[j, i]], 1).astype('<f4'); print('rocks', len(rocks), 'over 2.5 m', int((size > 2.5).sum()), 'trees', len(trees))
 sky = np.clip(sky / 12, 0, 1); left = np.clip(0.5 + nd.gaussian_filter(wear, 4.0) * 1.6, 0, 1)      # over 0.5: earth washed in here
+# the breach comes to the middle: x 0 is where the Guard measures its front from
+M = 18; roll = lambda a: np.concatenate([a[:, M:], np.repeat(a[:, -1:], M, 1)], 1)
+h, sky, stones, left = (roll(a) for a in (h, sky, stones, left)); rocks[:, 0] -= M; trees[:, 0] -= M; rocks = rocks[rocks[:, 0] > -449]; trees = trees[trees[:, 0] > -449]
 with open('scarp/scarp.bin', 'wb') as o:
     o.write(np.clip(np.round(h * 400), -32768, 32767).astype('<i2').tobytes())
     for m in (sky, stones, left): o.write((np.clip(m, 0, 1) * 255).astype(np.uint8).tobytes())

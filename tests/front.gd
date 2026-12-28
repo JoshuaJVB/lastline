@@ -38,7 +38,7 @@ func _ready() -> void:
 	for i in Defence.LINES:
 		var c: int = Defence.GUNS[i]
 		for g in c:
-			var e := p.at(Vector2(-Defence.HALF + (g + 0.5) * Defence.HALF * 2.0 / c, 0)); e.z = p.z_at(i, e.x); e.y = (l.ground(e.x, e.z - 6.0) + l.ground(e.x, e.z + 6.0)) * 0.5 + Defence.EYE + 0.1
+			var e := p.at(Vector2(-p.HALF + (g + 0.5) * p.HALF * 2.0 / c, 0)); e.z = p.z_at(i, e.x); e.y = (l.ground(e.x, e.z - 6.0) + l.ground(e.x, e.z + 6.0)) * 0.5 + Defence.EYE + 0.1
 			for k in plain.size():
 				if p.weight[k] <= 0.0: continue
 				var q := p.cell_pos(k); var v := Vector2(q.x - e.x, e.z - q.y)

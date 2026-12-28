@@ -155,6 +155,10 @@ func show_ground() -> void:
 	mats.ground.set_shader_parameter("hm", ImageTexture.create_from_image(Image.create_from_data(W, DEEP, false, Image.FORMAT_RGBF, rg.to_byte_array())))
 	_ground_mesh()
 
+## For ground with more to it than woods (scarp/).
+func settle() -> void: pass
+func dug_by(_p: Defence) -> void: pass
+
 ## Trees, once the Guard has cut what stood in its way.
 func show_trees() -> void:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)

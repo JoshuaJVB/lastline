@@ -14,7 +14,7 @@ var crowd := 0      # most squads running at once
 var full := 0       # most men there ever were
 func _mid(a: PackedFloat32Array) -> float: var b := Array(a); b.sort(); return b[b.size() / 2]
 func _film(e: Array) -> void:
-	var f := m.fight; var x := Garrison.mid(e[2]); var l: int = maxi(e[3] - 1, 0) if e[1] == "back" else e[3]; m.cam.focus = Vector3(x, 0, (m.plan.z_at(l, x) + m.plan.z_at(mini(l + 1, Garrison.LAST), x)) * 0.5); m.cam.dist = 100.0; m.cam._place(1.0)
+	var f := m.fight; var x := m.fight.men.mid(e[2]); var l: int = maxi(e[3] - 1, 0) if e[1] == "back" else e[3]; m.cam.focus = Vector3(x, 0, (m.plan.z_at(l, x) + m.plan.z_at(mini(l + 1, Garrison.LAST), x)) * 0.5); m.cam.dist = 100.0; m.cam._place(1.0)
 	if e[1] == "wait": var w := f.hive.branches[e[4]]; m.cam.focus = Vector3(w.place.x, 0, w.place.y + 15.0); m.cam.dist = 120.0; m.cam._place(1.0)
 	for k in 4:
 		if e[1] == "wait" and k == 1:
@@ -32,7 +32,7 @@ func _process(d: float) -> void:
 		next += 20.0; var h := f.horde; var w := []; for q in 4: var r := f.hive.branches[q]; w.append("%d/%d" % [r.waiting, f.hive.broods.reduce(func(a, u): return a + (h.led(u.q) if u.branch == q else 0), 0)])
 		print("FIGHT %3d | men %d dead %d | bugs %d lying %d killed %d through %d | held %s | cover/led %s rushes %d | shaken %d ran %d | mortars %d guns %d | %.1f ms worst %.0f" % [f.clock, f.men.count(), f.men.lost_men, h.alive(), h.out[5], h.killed(), h.leaked(), "".join(Array(f.men.held).map(func(x): return str(x))), " ".join(w), f.hive.rushes, f.men.shaky(), f.men.running(), f.men.at_work(false), f.men.at_work(true), 1000.0 * ms / frames, 1000 * worst]); worst = 0.0; ms = 0.0; frames = 0
 	if not shooting and m.arg("shots", "") == "wait":
-		for q in 4: if f.hive.branches[q].waiting > 700 and f.hive.branches[q].forward and not shooting: shooting = true; _film([f.clock, "wait", Garrison.sec_of(f.hive.branches[q].place.x), 0, q])
+		for q in 4: if f.hive.branches[q].waiting > 700 and f.hive.branches[q].forward and not shooting: shooting = true; _film([f.clock, "wait", m.fight.men.sec_of(f.hive.branches[q].place.x), 0, q])
 	elif not shooting and m.arg("shots", "") != "":
 		var hits := f.men.log.filter(func(e): return e[1] == m.arg("shots", ""))
 		if hits.size() >= int(m.arg("nth", "1")): shooting = true; _film(hits[int(m.arg("nth", "1")) - 1])

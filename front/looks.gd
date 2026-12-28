@@ -50,7 +50,7 @@ func setup(battle: Battle) -> void:
 	_wear(b._men, _tex); _wear(b._bear, _htex); if _guard != "": _nests = b.men.posts.filter(func(p) -> bool: return p.gun >= 0); _posts(); _crews(fr)
 	var w: String = fr.arg("works", WORKS)
 	if w.length() == 3 and _guard != "": works = Works.new(); b.add_child(works); works.setup(b, w[0], w[1], w[2]); for m in _blocks: m.visible_instance_count = 0
-	var t0 := Time.get_ticks_msec(); scenery = Scenery.new(); b.add_child(scenery); scenery.dress(b, fr.arg("ground", "") != "plain", fr.arg("woods", "") != "plain"); print("LOOKS ground and woods ready in %d ms" % (Time.get_ticks_msec() - t0))
+	var t0 := Time.get_ticks_msec(); scenery = Scenery.new(); b.add_child(scenery); scenery.dress(b, fr.arg("ground", "") != "plain" and not b.land is ScarpLand, fr.arg("woods", "") != "plain" and not b.land is ScarpLand); print("LOOKS ground and woods ready in %d ms" % (Time.get_ticks_msec() - t0))
 
 func _dress(guard: String, bug: String) -> void:
 	if guard != "" and guard != "plain":

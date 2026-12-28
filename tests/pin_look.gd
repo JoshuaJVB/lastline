@@ -15,7 +15,7 @@ func _ready() -> void:
 	if e.is_empty(): print("PINLOOK none"); get_tree().quit(); return
 	f.rate = 1; for i in 10: await get_tree().process_frame
 	f.paused = true; var x: float = e[2].x; var z := f.hold_z(x); var at := Vector3(x, m.land.ground(x, z) + 1.5, z)
-	print("PINLOOK %.0f s, %.0f s into the rush, x %.0f line %d: %d of %d men down" % [f.clock, f.clock - e[0], x, g.held[Garrison.sec_of(x)], down, men_])
+	print("PINLOOK %.0f s, %.0f s into the rush, x %.0f line %d: %d of %d men down" % [f.clock, f.clock - e[0], x, g.held[g.sec_of(x)], down, men_])
 	await shot("pin_men", at, Vector3(4, 6, 14)); await shot("pin_high", at + Vector3(0, 0, -30), Vector3(0, 62, 62))
 	f.paused = false; f.rate = 2; while f.clock - e[0] < 50.0: await get_tree().process_frame
 	f.paused = true; await shot("pin_charge", at + Vector3(0, 0, -30), Vector3(0, 62, 62)); get_tree().quit()

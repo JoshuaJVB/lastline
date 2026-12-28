@@ -3,7 +3,7 @@ class_name Defence extends RefCounted
 ## All numbers are ours: first guesses, sized after the closer spaced real trench systems (lines 50-100 m apart).
 
 const LINES := 5             # front, three behind it, last
-const HALF := 440.0          # m either side of the middle: the lines run off both edges of the land, there is a neighbour there
+var HALF := 440.0          # m either side of the middle: the lines run off both edges of the land, there is a neighbour there
 const COL := 10.0            # one decision every 10 m along the front
 const EYE := 1.0             # a man on the firing step, above the ground before digging
 const BUG := 1.0
@@ -11,18 +11,22 @@ const REACH := 210.0         # heavy stubber. Real tripod guns do 800 m and more
 const ARC := 0.6             # rad either side
 const CLEAR := 110.0         # m of trees felled ahead of the front trench. Not as far as the guns reach: woods further out stay the swarm's
 const TIMBER := 6.0          # what a front trench with nothing but trees ahead of it costs: it would rather go where there is less to fell
-const GUNS := [16, 14, 13, 4, 0]             # heavy stubbers per line; the last line has its strongpoints instead
-const FORTS := [[2, 3], [LINES - 1, 4]]      # strongpoints: line, how many. Those on the third line stand opposite the gaps between those on the last
+var GUNS := [16, 14, 13, 4, 0]             # heavy stubbers per line; the last line has its strongpoints instead
+var FORTS := [[2, 3], [LINES - 1, 4]]      # strongpoints: line, how many. Those on the third line stand opposite the gaps between those on the last
 const PITS := 10             # places for a gun round the top of each, the first facing the enemy, then clockwise
 const HOME := [0, 1, 9, 2, 8, 5]     # where its guns stand when nothing is happening: five for the front and the sides, one for the rear. The shader has places for 96 guns in all
 const MOUND := 2.0           # m they are raised
 const RING := 11.5           # m from the middle to the trench round it
 const BELT := 7.0            # m from that trench to the wire
-const DEEPEST := 60.0       # m, as far back as the last line may go: the artillery stands behind it
-const TUBES := 12
+var DEEPEST := 60.0       # m, as far back as the last line may go: the artillery stands behind it
+var TUBES := 12
 const MARKED := 150.0        # m ahead of the front trench the mortars are laid on in advance
-const BATTERIES := 4         # of four guns each
-const SUPPLY := 6            # wide trenches from the third line to the road behind the guns
+var BATTERIES := 4         # of four guns each
+var FRONT := Vector2(-276, -162)      # z: between these the front trench looks for its place
+var WARD := 8                 # forward dumps and aid posts, one of each for so much of the front
+var SECS := 12                # sectors, each with an officer of its own: Garrison
+var APART := 110.0           # m between supply trenches
+var SUPPLY := 6            # wide trenches from the third line to the road behind the guns
 const TOP := -488.0          # where the grid of ground to be covered begins
 const TG := 6.0              # grid of ground to be covered
 
@@ -81,7 +85,7 @@ func cell_pos(k: int) -> Vector2: return Vector2(-HALF + (k % tw + 0.5) * TG, TO
 
 func plan(l: Land) -> void:
 	land = l
-	_line(0, func(x: float) -> Vector2: return Vector2(-126, -12) + Vector2.ONE * Land.NORTH, _front_cost, 9.0)
+	_line(0, func(x: float) -> Vector2: return FRONT, _front_cost, 9.0)
 	var grown := land.wood.duplicate(); _fell(func(d: float, _p: Vector2) -> bool: return d > -CLEAR, grown)       # judged as if it were all felled
 	for i in range(1, LINES):
 		var far := DEEPEST - (LINES - 1 - i) * 42.0      # leaves room for the lines still to come
@@ -164,7 +168,7 @@ func _road_cost(p: Vector2) -> float:
 ## Supply trenches: from the third line through the two behind it to the road, on the least watched ground, between the strongpoints. Three links each, end to end.
 func _supply() -> void:
 	for n in SUPPLY:
-		var mid := (n - (SUPPLY - 1) * 0.5) * 110.0; var cost := []; var zs := []; var rows := 8
+		var mid := (n - (SUPPLY - 1) * 0.5) * APART; var cost := []; var zs := []; var rows := 8
 		for g in 3: for k in rows + int(g == 2):
 			var row := []; var zr := []
 			for o in 21:
@@ -193,7 +197,7 @@ func _links(i: int) -> void:
 		path[0].y = z_at(i, clampf(path[0].x, -HALF, HALF)); path[n - 1].y = z_at(i + 1, clampf(path[n - 1].x, -HALF, HALF))
 		if Array(path).all(func(q: Vector2) -> bool: return _fort_near(q) > RING + 8.0): found.append([sum, path])      # none may come out on a strongpoint
 		x += 10.0
-	found.sort_custom(func(p, q): return p[0] < q[0]); var taken: Array[float] = []; var most := 19 if i < 2 else 9
+	found.sort_custom(func(p, q): return p[0] < q[0]); var taken: Array[float] = []; var most := roundi((19 if i < 2 else 9) * HALF / 440.0)
 	if i >= 2: for n in SUPPLY: taken.append(links[n * 3 + i - 2][links[n * 3 + i - 2].size() / 2].x); most += 1
 	for f in found:
 		var mid: float = f[1][4].x; var ok := true
@@ -239,7 +243,7 @@ func _stumps() -> void:
 func _guns() -> void:
 	tw = int(HALF * 2.0 / TG); th = int((DEEPEST - TOP) / TG) + 1; weight.resize(tw * th); cover.resize(tw * th)
 	var eyes: Array[Vector3] = []
-	for x in range(-430, 431, 20): eyes.append(at(Vector2(x, z_at(0, x)), EYE))
+	for x in range(int(10 - HALF), int(HALF) - 9, 20): eyes.append(at(Vector2(x, z_at(0, x)), EYE))
 	for k in tw * th:
 		var p := cell_pos(k); var d := near_line(p, 0)
 		if d < 5.0 - REACH or near_line(p, LINES - 1) > -4.0: continue
@@ -249,7 +253,7 @@ func _guns() -> void:
 		weight[k] = (1.0 + 3.0 * (1.0 - float(got) / maxf(n, 1))) * (1.0 + 0.6 * smoothstep(-70.0, -10.0, d))
 	var spots: Array[Spot] = []
 	for i in LINES - 1:
-		for x in range(-432, 433, 8):
+		for x in range(int(8 - HALF), int(HALF) - 7, 8):
 			var s := Spot.new(); var p := Vector2(x, z_at(i, x)); s.pos = at(p, EYE + 0.1); s.line = i
 			if land.bed_kind[int(p.y + 500) * Field.W + int(p.x + 450)] <= 0.3 and _fort_near(p) > RING + 4.0: spots.append(s)
 	var job := WorkerThreadPool.add_group_task(func(n: int) -> void: _look(spots[n]), spots.size()); WorkerThreadPool.wait_for_group_task_completion(job)
@@ -317,14 +321,15 @@ func _batteries() -> void:
 
 ## Side trenches behind the third line for the squads that rest, the crates and the wounded; behind the last line for squads. The big dumps, the tents and the camp lie by the road.
 func _rear() -> void:
-	for r: Array in [[2, 4], [3, 9], [4, 9]]: for k: int in r[1]: _bay("rest", r[0], ((k + 0.5) / r[1] - 0.5) * 880.0, 85.0, 13.0)
+	for r: Array in [[2, 4], [3, 9], [4, 9]]: var c := maxi(roundi(r[1] * HALF / 440.0), 1); for k in c: _bay("rest", r[0], ((k + 0.5) / c - 0.5) * HALF * 2.0, 85.0, 13.0)
 	for b in BATTERIES:
-		var foot: float = links[[0, 2, 3, 5][b] * 3 + 2][-1].x      # where a supply trench comes out
+		var foot: float = links[mini([0, 2, 3, 5][b], SUPPLY - 1) * 3 + 2][-1].x      # where a supply trench comes out
 		for what: Array in [[dumps, foot - 17.0], [aid, foot + 19.0]]: what[0].append(at(_flat(what[1], 24.0, 6.0, 24.0, 9.0)))
-	for b in 8:                          # 0-3 the rear ones, 4-11 the forward ones, one for every 110 m
-		var mid := -HALF + (b + 0.5) * HALF * 0.25
+	for b in WARD:                       # the rear ones come first, one to a battery, then these, one for every 110 m
+		var mid := -HALF + (b + 0.5) * HALF * 2.0 / WARD
 		for what: Array in [[dumps, mid - 22.0, "ammo", 8.0], [aid, mid + 22.0, "aid", 11.0]]: var y := _bay(what[2], 2, what[1], 80.0, what[3]); what[0].append(at(y.mid))
-	for g in 20: var p := _flat(-HALF + (g + 0.5) * HALF * 0.1, 14.0, 34.0, 64.0, 8.0); for a in 10: camp.append(at(p + Vector2(a % 5 * 1.8 - 3.6, a / 5 * 2.0)))
+	var rows := roundi(HALF / 22.0)
+	for g in rows: var p := _flat(-HALF + (g + 0.5) * HALF * 2.0 / rows, 14.0, 34.0, 64.0, 8.0); for a in 10: camp.append(at(p + Vector2(a % 5 * 1.8 - 3.6, a / 5 * 2.0)))
 
 func _in_trench(p: Vector2, r: float) -> float:
 	var n := 0
@@ -375,7 +380,7 @@ func _view(p: Vector2, eye: float) -> float:
 func _sites(line: int, count: int) -> void:
 	var raw := _raw[line]; var first := forts.size()
 	for n in count:
-		var mid := (n - (count - 1) * 0.5) * 220.0; var tries: Array[Vector2] = []; var worth := PackedFloat32Array()
+		var mid: float = (n - (count - 1) * 0.5) * HALF * 2.0 / FORTS[-1][1]; var tries: Array[Vector2] = []; var worth := PackedFloat32Array()
 		for x in range(-28, 29, 7): for d: float in [-14.0, -7.0, 0.0, 6.0]: var u := clampf(mid + x, -HALF + 36.0, HALF - 36.0); tries.append(Vector2(u, z_at(line, u) + d))
 		if line < LINES - 1:             # these look for a place from which they can join in the fight for the front: further forward, and more to the side
 			for x in range(-42, 43, 7): for d: float in [-35.0, -28.0, -21.0, -14.0, -7.0]: var p := Vector2(mid + x, z_at(line, mid + x) + d); if near_line(p, line - 1) > 27.0: tries.append(p)
@@ -470,7 +475,7 @@ func _mortars() -> void:
 	for w: PackedVector2Array in lines + links: _mark(w)
 	for f in forts: for j in range(-7, 8): for i in range(-7, 8): if Vector2(i, j).length() < 7.5: _dug[Vector2i(((f.c + Vector2(i, j) * 3.0) / 3.0).floor())] = true
 	var pits := []
-	for x in range(-420, 421, 12):
+	for x in range(int(20 - HALF), int(HALF) - 19, 12):
 		for d: float in [-22.0, -14.0, 14.0, 24.0]:
 			var p := Vector2(x, z_at(3, x) + d); pits.append([_seen_from_enemy(p) * 4.0 + _steep(p) * 8.0 + absf(x) * 0.004 + (5.0 if land.bed_kind[int(p.y + 500) * Field.W + int(p.x + 450)] > 0.05 or land.in_wood(p.x, p.y) else 0.0) + 9.0 * _in_trench(p, 4.5), p])
 	pits.sort_custom(func(a, b): return a[0] < b[0])
@@ -489,7 +494,7 @@ func _wire() -> void:
 		good.append([s, c])
 	good.sort_custom(func(a, b): return a[0] > b[0]); var gaps: Array[int] = []
 	for g in good:
-		var ok := gaps.size() < 6 and absi(g[1] - cols / 2) < cols / 2 - 6
+		var ok := gaps.size() < maxi(roundi(6 * HALF / 440.0), 2) and absi(g[1] - cols / 2) < cols / 2 - 6
 		for o in gaps: ok = ok and absi(o - g[1]) > 24
 		if ok: gaps.append(g[1])
 	var run := PackedVector2Array()
@@ -561,7 +566,7 @@ func share(n: int) -> float:
 	return a / b
 func front_held() -> float:
 	var hit := 0; var n := 0
-	for x in range(-430, 431, 5):
+	for x in range(int(10 - HALF), int(HALF) - 9, 5):
 		n += 1; var q := _floor(x) + Vector3(0, 1.5, 0)      # the back of a bug standing in it
 		for g in guns:
 			if g.line != 1: continue

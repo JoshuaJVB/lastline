@@ -12,15 +12,15 @@ func _process(_d: float) -> void:
 	var f := m.fight; var g := f.men; var h := f.hive; if f.clock < next: return
 	next += 0.5
 	while seen.size() < h.rushed.size():
-		var e: Array = h.rushed[seen.size()]; var r := h.branches[e[1]]; var a: Vector4 = e[2] if e[2].z == 3.0 else h._weak(r) if e[2].z == 0.0 and g.held[Garrison.sec_of(r.place.x)] < Garrison.LAST else Vector4()
-		seen.append([e[0], a.x, 0.0, 0.0, 0.0, 0.0, g.held[Garrison.sec_of(a.x)] if a.z == 3.0 else -1, e[1], a.w, -1.0])
+		var e: Array = h.rushed[seen.size()]; var r := h.branches[e[1]]; var a: Vector4 = e[2] if e[2].z == 3.0 else h._weak(r) if e[2].z == 0.0 and g.held[g.sec_of(r.place.x)] < Garrison.LAST else Vector4()
+		seen.append([e[0], a.x, 0.0, 0.0, 0.0, 0.0, g.held[g.sec_of(a.x)] if a.z == 3.0 else -1, e[1], a.w, -1.0])
 	for e: Array in seen:
 		var t: float = f.clock - e[0]; if e[6] < 0: continue
 		if t > 26.0 and t < 48.0:
 			for i in Garrison.MAX:
-				if g.state[i] != Garrison.POST or g.post[i] < 0 or g.posts[g.post[i]].line != g.held[Garrison.sec_of(g.pos[i].x)]: continue
+				if g.state[i] != Garrison.POST or g.post[i] < 0 or g.posts[g.post[i]].line != g.held[g.sec_of(g.pos[i].x)]: continue
 				var d := int(g.head_down(i)); var on := 2 if absf(g.pos[i].x - e[1]) < e[8] else 4; e[on] += d; e[on + 1] += 1
-		if t < 94.0 and e[9] < 0.0 and g.held[Garrison.sec_of(e[1])] > e[6]: e[9] = t
+		if t < 94.0 and e[9] < 0.0 and g.held[g.sec_of(e[1])] > e[6]: e[9] = t
 	if f.clock < float(m.arg("secs", "380")): return
 	var s := [0.0, 0.0, 0.0, 0.0]; var fallen := 0; var n := 0
 	for e: Array in seen:

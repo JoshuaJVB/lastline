@@ -21,14 +21,14 @@ func _process(_d: float) -> void:
 			if absf(x) > 439.0: continue
 			var d := m.plan.near_line(Vector2(x, z), 0)
 			if d < -110.0 or d > -6.0: continue
-			var k := Garrison.sec_of(x); var n: int = h.coarse[Horde.CW * Horde.CH + j * Horde.CW + i]; all[k] += n; if m.land.in_wood(x, z): inw[k] += n
+			var k := f.men.sec_of(x); var n: int = h.coarse[Horde.CW * Horde.CH + j * Horde.CW + i]; all[k] += n; if m.land.in_wood(x, z): inw[k] += n
 	if f.clock < secs or f.clock < 3.0: return
 	set_process(false)
 	for k in 12:
 		var w := 0; var c := 0; var near := 999.0; var hid := 0
 		for j in Land.ROWS: for i in Field.GW:
 			var x := i * 2.0 - 449.0; var z := j * 2.0 - 499.0
-			if absf(x) > 439.0 or Garrison.sec_of(x) != k: continue
+			if absf(x) > 439.0 or f.men.sec_of(x) != k: continue
 			var d := -m.plan.near_line(Vector2(x, z), 0)
 			if d < 0.0 or d > 110.0: continue
 			c += 1; hid += int(start[j * Field.GW + i] == 0)

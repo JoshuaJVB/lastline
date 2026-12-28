@@ -20,27 +20,28 @@ func _process(_d: float) -> void:
 	elif cam and mouse.x >= 0.0 and Engine.get_process_frames() % 3 == 0: on = _trench_at(cam.ground_at(mouse))
 	_light()
 func _input(e: InputEvent) -> void: if e is InputEventMouse: mouse = e.position
-func _has_point(p: Vector2) -> bool: return Rect2(0, -16, Garrison.SECS * 28, 114).has_point(p)
+func _has_point(p: Vector2) -> bool: return Rect2(0, -16, b.men.SECS * 28, 114).has_point(p)
 func _gui_input(e: InputEvent) -> void:
 	if not (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT): return
-	accept_event(); var t := _box_at(e.position); var x := Garrison.mid(t.x); var p := Vector2(x, b.plan.z_at(t.y, x)) if t.z < 0 else b.plan.forts[t.z].c
+	accept_event(); var t := _box_at(e.position); var x := b.men.mid(t.x); var p := Vector2(x, b.plan.z_at(t.y, x)) if t.z < 0 else b.plan.forts[t.z].c
 	p.x = clampf(p.x, -390.0, 390.0); cam.set_tactical(true); cam.turn = 0.0; cam.dist = CLOSE; cam.focus = Vector3(p.x, b.land.ground(p.x, p.y), p.y - 10.0)
 
 ## Which box is there. On a sector's number: the trench its men hold now.
 func _box_at(p: Vector2) -> Vector3i:
-	var k := clampi(int(p.x / 28.0), 0, Garrison.SECS - 1); var l := clampi(int(p.y / 20.0), 0, Garrison.LAST); if p.y < 0.0: l = mini(b.men.held[k], Garrison.LAST)
+	var k := clampi(int(p.x / 28.0), 0, b.men.SECS - 1); var l := clampi(int(p.y / 20.0), 0, Garrison.LAST); if p.y < 0.0: l = mini(b.men.held[k], Garrison.LAST)
 	if p.y >= 0.0: for n in b.plan.forts.size(): if b.plan.forts[n].line != Garrison.LAST and _box(Vector3i(k, b.plan.forts[n].line, n)).has_point(p): return Vector3i(k, b.plan.forts[n].line, n)
-	return Vector3i(k, l, Garrison.fort_of(k) if l == Garrison.LAST else -1)
+	return Vector3i(k, l, b.men.fort_of(k) if l == Garrison.LAST else -1)
 ## Which trench or strongpoint is there on the ground.
 func _trench_at(p: Vector3) -> Vector3i:
-	if absf(p.x) > 445.0: return NOTHING
-	var q := Vector2(p.x, p.z); var k := Garrison.sec_of(p.x); var best := NEAR; var l := -1
+	if absf(p.x) > b.plan.HALF + 5.0: return NOTHING
+	var q := Vector2(p.x, p.z); var k := b.men.sec_of(p.x); var best := NEAR; var l := -1
 	for n in b.plan.forts.size(): if b.plan.forts[n].c.distance_to(q) < Defence.RING + 4.0: return Vector3i(k, b.plan.forts[n].line, n)
 	for i in Defence.LINES: var d := absf(b.plan.near_line(q, i)); if d < best: best = d; l = i
 	return Vector3i(k, l, -1) if l >= 0 else NOTHING
+func _wide() -> int: return b.men.SECS / b.plan.FORTS[-1][1] * 28      # of a strongpoint on the last line: over all its sectors
 func _box(t: Vector3i) -> Rect2:
-	if t.y == Garrison.LAST: return Rect2(t.x / 3 * 84, 80, 82, 17)
-	return Rect2(t.z / 2 * 84 + 71, 39, 24, 19) if t.z >= 0 else Rect2(t.x * 28, t.y * 20, 26, 17)
+	if t.y == Garrison.LAST: return Rect2(b.men.fort_of(t.x) / 2 * _wide(), 80, _wide() - 2, 17)
+	return Rect2(t.z / 2 * _wide() + _wide() - 13, 39, 24, 19) if t.z >= 0 else Rect2(t.x * 28, t.y * 20, 26, 17)
 
 ## That trench on the ground, as far as the sector goes, or the ring of the strongpoint.
 func _light() -> void:
@@ -49,7 +50,7 @@ func _light() -> void:
 	_mark.visible = on != NOTHING; if on == NOTHING or on == _of: return
 	_of = on; var way := PackedVector2Array()
 	if on.z >= 0: for a in 41: way.append(b.plan.forts[on.z].c + Vector2.from_angle(a * TAU / 40.0) * Defence.RING)
-	else: for x in range(int(Garrison.mid(on.x) - Defence.HALF / Garrison.SECS) + 1, int(Garrison.mid(on.x) + Defence.HALF / Garrison.SECS), 2): way.append(Vector2(x, b.plan.z_at(on.y, x)))
+	else: for x in range(int(b.men.mid(on.x) - b.plan.HALF / b.men.SECS) + 1, int(b.men.mid(on.x) + b.plan.HALF / b.men.SECS), 2): way.append(Vector2(x, b.plan.z_at(on.y, x)))
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var last := []
 	for i in way.size():
 		var side := (way[mini(i + 1, way.size() - 1)] - way[maxi(i - 1, 0)]).normalized().orthogonal() * WIDE; var row := []
@@ -58,8 +59,8 @@ func _light() -> void:
 		last = row
 	_mark.mesh = st.commit()
 func _draw() -> void:
-	for k in Garrison.SECS: draw_string(ThemeDB.fallback_font, Vector2(k * 28, -4), str(k + 1), HORIZONTAL_ALIGNMENT_CENTER, 26, 14 if k == on.x else 11, Color(1.0, 0.93, 0.55) if k == on.x else Color(1, 1, 1, 0.65))
-	for k in Garrison.SECS:
+	for k in b.men.SECS: draw_string(ThemeDB.fallback_font, Vector2(k * 28, -4), str(k + 1), HORIZONTAL_ALIGNMENT_CENTER, 26, 14 if k == on.x else 11, Color(1.0, 0.93, 0.55) if k == on.x else Color(1, 1, 1, 0.65))
+	for k in b.men.SECS:
 		var h := b.men.held[k]
 		for l in Defence.LINES - 1:
 			var r := Rect2(k * 28, l * 20, 26, 17); var c := Color(0.55, 0.12, 0.10, 0.85) if l < h else Color(0.42, 0.50, 0.33, 0.9)
@@ -69,8 +70,8 @@ func _draw() -> void:
 			if l >= h or n > 0: draw_string(ThemeDB.fallback_font, r.position + Vector2(0, 14), str(n), HORIZONTAL_ALIGNMENT_CENTER, 26, 13, Color(1, 1, 1, 0.9))
 			if l >= h: _bar(r, b.men.supply(l, k))
 	for n in b.plan.forts.size():      # on the last line a bar over its three sectors, on the third a box where it stands
-		var back := b.plan.forts[n].line == Garrison.LAST; var men := b.men.inside(n).size(); var gone := b.men.gone[n] == 1 or (back and range(Garrison.SECS).any(func(k): return Garrison.fort_of(k) == n and b.men.held[k] > Garrison.LAST))
-		var r := Rect2(n / 2 * 84, 80, 82, 17) if back else Rect2(n / 2 * 84 + 71, 39, 24, 19); draw_rect(r, Color(0.55, 0.12, 0.10, 0.95) if gone else Color(0.42, 0.50, 0.33, 0.95)); if not back: draw_rect(r, Color(0.95, 0.80, 0.35) if b.men.cut[n] else Color(0.1, 0.1, 0.1), false, 2.0)
+		var back := b.plan.forts[n].line == Garrison.LAST; var men := b.men.inside(n).size(); var gone := b.men.gone[n] == 1 or (back and range(b.men.SECS).any(func(k): return b.men.fort_of(k) == n and b.men.held[k] > Garrison.LAST))
+		var r := Rect2(n / 2 * _wide(), 80, _wide() - 2, 17) if back else Rect2(n / 2 * _wide() + _wide() - 13, 39, 24, 19); draw_rect(r, Color(0.55, 0.12, 0.10, 0.95) if gone else Color(0.42, 0.50, 0.33, 0.95)); if not back: draw_rect(r, Color(0.95, 0.80, 0.35) if b.men.cut[n] else Color(0.1, 0.1, 0.1), false, 2.0)
 		draw_string(ThemeDB.fallback_font, r.position + Vector2(0, 14), str(men), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 13, Color(1, 1, 1, 0.9)); if not gone: _bar(r, b.men.supply(-1, n))
 	if on != NOTHING: draw_rect(_box(on).grow(1.5), Color(1.0, 0.95, 0.5), false, 3.0)
 ## How much the machine guns there still have: a thin line along the bottom, red when it runs short.

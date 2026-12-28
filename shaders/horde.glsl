@@ -63,8 +63,7 @@ const uint DARTS=4096u; const float DART=80.0;   // drawn at once; m/s
 const float BLOW=0.9;            // s to wind up a blow
 
 // Open ground (scarp/). All ours.
-const float CLIMBERS=0.03;       // share of them that go straight up whatever is in front of them
-const float STEEP=0.75, SLOPE=4.0, SHEER=1.6, WALLS=60.0;   // rise per metre a bug takes in its stride, and what each further unit of it adds to the cost of a metre; the same again where it becomes a wall
+const float STEEP=0.75, SLOPE=4.0, CLIFF=1.25, SHUT=1e5;   // rise per metre a bug takes in its stride, and what each further unit of it adds to the cost of a metre; over 6 m as steep as CLIFF nobody gets up at all
 const float CLIMB=3.0;           // m/s upwards on rock
 const float LURE=130.0;          // m of detour a man in reach is worth to them
 const float LEDGE=4.0;           // m up or down: beyond that a man is out of reach of claws
@@ -87,6 +86,7 @@ int cci(vec2 p){ ivec2 c=clamp(ivec2((p-ORG)/8.0),ivec2(0),ivec2(CW-1,CH-1)); re
 float line(float x, int j){ float q=clamp((x+450.0)/8.0,0.0,111.99); int i=int(q); return mix(col[i*2+j/4][j%4],col[i*2+2+j/4][j%4],q-float(i)); }
 float line_z(float x){ return line(x,LINES); }
 bool in_trench(vec2 p){ for(int j=0;j<LINES;j++) if(abs(p.y-line(p.x,j))<2.0) return true; return false; }
+bool cliff(vec2 p){ return uintBitsToFloat(vis[ci(cell(p))+4*GW*GH])>=SHUT; }      // open ground only
 bool gant_(Agent g){ return g.m.y>0.5; }
 float off(float a){ return mod(a+9.42478,6.28319)-3.14159; }
 // How much a strongpoint's trench and wire slow whoever climbs through. Wire stops a few; a mass goes over on the bodies of the first. It is trodden down once nobody is left inside.
@@ -161,8 +161,9 @@ void main(){
 		if(i>=uint(GW*GH)) return; ivec2 c=ivec2(int(i)%GW,int(i)/GW); vec2 w=ORG+(vec2(c)+0.5)*2.0; uint o=i+uint(4*GW*GH);
 		if(pc.mode==8u){ if(uint(c.y)%SLICES!=uint(pc.line)) return; for(int s=0;s<4;s++) vis[i+uint(s*GW*GH)]=0u;
 			float up=max(max(length(vec2(height(w+vec2(1,0))-height(w-vec2(1,0)),height(w+vec2(0,1))-height(w-vec2(0,1))))*0.5,abs(height(w+vec2(1,1))-height(w-vec2(1,1)))*0.354),abs(height(w+vec2(1,-1))-height(w-vec2(1,-1)))*0.354);
-			vis[o]=floatBitsToUint(1.0+up*0.5+SLOPE*max(up-STEEP,0.0)+WALLS*max(up-SHEER,0.0)+1.5*float(flags[i])+max(abs(w.x)-425.0,0.0)*0.5); if(pc.time<0.5) phi[i]=1e5; return; }
-		if(pc.mode==2u&&vis[i+uint(2*GW*GH)]==pc.frame){ phi[i]=uintBitsToFloat(vis[i+uint(3*GW*GH)])-LURE; return; } if(w.y>END_Z-5.0){ phi[i]=0.0; return; } float cost=uintBitsToFloat(vis[o])+max(float(fine[i])-3.0,0.0)*0.22, b=1e5;
+			float wall=0.0; for(int s=0;s<4;s++){ vec2 e=s==0?vec2(3,0):s==1?vec2(0,3):s==2?vec2(2.12,2.12):vec2(2.12,-2.12); wall=max(wall,abs(height(w+e)-height(w-e))/6.0); }
+			vis[o]=floatBitsToUint(wall>CLIFF||flags[i]>90?SHUT:1.0+up*0.5+SLOPE*max(up-STEEP,0.0)+1.5*float(flags[i])+max(abs(w.x)-425.0,0.0)*0.5); if(pc.time<0.5) phi[i]=1e5; return; }
+		if(pc.mode==2u&&vis[i+uint(2*GW*GH)]==pc.frame){ phi[i]=uintBitsToFloat(vis[i+uint(3*GW*GH)])-LURE; return; } if(w.y>END_Z-5.0){ phi[i]=0.0; return; } float cost=uintBitsToFloat(vis[o])+max(float(fine[i])-3.0,0.0)*0.22, b=1e5; if(cost>=SHUT){ phi[i]=1e5; return; }
 		for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; ivec2 q=c+ivec2(x,y); if(q.x<0||q.y<0||q.x>=GW||q.y>=GH) continue; b=min(b,phi[ci(q)]+2.0*cost*((x!=0&&y!=0)?1.414:1.0)); }
 		phi[i]=b; return;
 	}
@@ -304,9 +305,8 @@ void main(){
 			g.h.zw=normalize(mix(g.h.zw,vec2(dir.x*0.5,max(dir.y,0.3)),1.0-exp(-1.5*dt)));
 		} else if(g.h.y>0.0){
 			g.h.y-=dt; atomicAdd(shock,1u); state=-2.0; float e=g.m.x*6.28318+pc.time*(g.m.x-0.5)*9.0; dir=vec2(cos(e),sin(e)); pace=0.1+0.45*step(0.4,fract(pc.time*0.8+g.m.x*31.0));
-		} else if(open_()){ // downhill on the map of costs, each a little to its own side; or straight up the wall
-			if(fract(g.m.x*313.7)<CLIMBERS&&p.y<60.0) dir=normalize(vec2(g.h.z,1.0));
-			else {
+		} else if(open_()){ // downhill on the map of costs, each a little to its own side
+			{
 				float an=fract(g.m.x*71.3)*6.28319; vec2 e=vec2(cos(an),sin(an))*ELBOW*sqrt(fract(g.m.x*37.7)); if(uintBitsToFloat(vis[ci(cell(p+e))+4*GW*GH])>3.0||uintBitsToFloat(vis[ci(cell(p+e*0.5))+4*GW*GH])>3.0) e*=0.12;
 				ivec2 jc=cell(p+e+(vec2(rnd(),rnd())-0.5)*2.0); float h0=phi[ci(jc)]; dir=g.h.zw*1e-4;
 				for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; ivec2 o=jc+ivec2(x,y); if(o.x<0||o.y<0||o.x>=GW||o.y>=GH) continue; float d=(h0-phi[ci(o)])/((x!=0&&y!=0)?1.414:1.0); if(d>0.0) dir+=normalize(vec2(x,y))*d*d; }
@@ -337,6 +337,7 @@ void main(){
 		float wl=length(want); if(wl>8.5) want*=8.5/wl;
 		g.v.xz=mix(g.v.xz,want,1.0-exp(-6.0*dt)); vec2 np=p+g.v.xz*dt+shove;
 		np.x=clamp(np.x,-edge_()-4.0,edge_()+4.0);
+		if(open_()&&cliff(np)&&!cliff(p)){ if(!cliff(vec2(np.x,p.y))) np.y=p.y; else if(!cliff(vec2(p.x,np.y))) np.x=p.x; else np=p; }      // along the foot of a cliff or along its edge, never up it or over
 		if(state==-1.0&&near==0.0&&!seen&&tight&&vis[ci(cell(np))]!=0u&&phi[ci(cell(np))]>phi[k]){ if(vis[ci(cell(vec2(np.x,p.y)))]==0u) np.y=p.y; else if(vis[ci(cell(vec2(p.x,np.y)))]==0u) np.x=p.x; else np=p; }   // keeps its head down: not jostled out of cover
 		if(strike){ vec2 e=man[prey].xz-p; g.m.z=atan(e.x,e.y); g.v.y+=dt; if(g.v.y>BLOW){ g.v.y=0.0; atomicAdd(blows[prey],1u); } } else if(open_()&&gant){} else if(gant&&g.v.y<0.0&&!stand) g.v.y=min(g.v.y+dt,0.0); else if(!stand) g.v.y=g.m.x*0.5*BLOW;
 		float pile=tight||near>0.0?0.0:clamp((here-9.0)*(open_()?0.09:0.16),0.0,3.0)*fract(g.m.x*131.7);   // in cover nobody climbs on the others

@@ -13,7 +13,7 @@ func _process(_d: float) -> void:
 		got[[n, t]] = true; RenderingServer.call_on_render_thread(func() -> void: data = f.horde._rd.buffer_get_data(f.horde._buf[0]).to_float32_array(); _say.call_deferred(n, t, e)); return
 func _say(n: int, t: int, e: Array) -> void:
 	var f := m.fight; var a: Vector4 = e[2]; var bins := [0, 0, 0, 0, 0, 0]; var st := 0; var see := 0; var claw := [0, 0, 0, 0, 0, 0]; var led := 0; var q: int = f.hive.branches[e[1]].lead; var marks := []; var looked := 0; var any_ := 0; var bit := 0
-	for i in Garrison.MAX: if f.men.state[i] == Garrison.POST and f.men.posts[f.men.post[i]].line == f.men.held[Garrison.sec_of(f.men.pos[i].x)] and absf(f.men.pos[i].x - a.x) < a.w: marks.append(f.men.pos[i])
+	for i in Garrison.MAX: if f.men.state[i] == Garrison.POST and f.men.posts[f.men.post[i]].line == f.men.held[m.fight.men.sec_of(f.men.pos[i].x)] and absf(f.men.pos[i].x - a.x) < a.w: marks.append(f.men.pos[i])
 	for k in range(0, data.size(), 16):
 		if data[k + 3] != 1.0 or absf(data[k] - a.x) > 60.0: continue
 		var gant := data[k + 9] > 0.5; var off := f.hold_z(data[k]) - data[k + 2]; if off < 0.0 or off > 300.0: continue
@@ -25,7 +25,7 @@ func _say(n: int, t: int, e: Array) -> void:
 	var s: Array = sums.get_or_add(t, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); s[0] += 1
 	for b in 6: s[1 + b] += bins[b]
 	s[7] += led; s[8] += st; s[9] += looked; s[10] += see; s[11] += _heat(a); s[14] += any_; s[15] += bit; s[12] += claw[0] + claw[1] + claw[2]; s[13] += claw[3] + claw[4]
-func _heat(a: Vector4) -> float: var g := m.fight.men; var k := g.held[Garrison.sec_of(a.x)] * 113 + int((a.x + 450.0) / 8.0); return g.heat[k] if k < g.heat.size() else -1.0
+func _heat(a: Vector4) -> float: var g := m.fight.men; var k := g.held[m.fight.men.sec_of(a.x)] * 113 + int((a.x + 450.0) / 8.0); return g.heat[k] if k < g.heat.size() else -1.0
 
 func _end() -> void:
 	var ts := sums.keys(); ts.sort()

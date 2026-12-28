@@ -78,7 +78,7 @@ func _hits(m: Front, u: Defence.Gun, q: Vector2) -> bool:
 	var v := q - Vector2(u.pos.x, u.pos.z); return v.length() < Defence.REACH and absf(wrapf(atan2(v.x, -v.y) - u.yaw, -PI, PI)) <= Defence.ARC and m.land.sees(u.pos, m.plan.at(q, 1.2))
 ## Everybody is already there: men of the lines ahead fill the strongpoints, the rest are taken off.
 func _back(g: Garrison) -> void:
-	for k in Garrison.SECS:
+	for k in g.SECS:
 		g.held[k] = Garrison.LAST
 		for l in Garrison.LAST: for i in g.men_of(l, k):
 			var o := g.open_post(Garrison.LAST, k, g.pos[i].x) if g.men_of(Garrison.LAST, k).size() < 30 else -1

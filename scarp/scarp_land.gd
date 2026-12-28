@@ -2,10 +2,11 @@ class_name ScarpLand extends Land
 ## The cliff wall: low open ground, a wall of rock across it from edge to edge, and three ways up - an old slide (the breach), the tip of a long headland (the spur),
 ## and a dry canyon. Made by tools/scarp.py and only read here.
 
-const SPUR := Vector2(-165, -300)
-const BREACH := Vector2(25, -130)
-const CANYON := Vector2(318, -140)
-const INNER := Vector2(245, 215)       # where the canyon lets go of whoever came through it
+const SPUR := Vector2(-183, -300)
+const BREACH := Vector2(7, -130)
+const CANYON := Vector2(300, -140)
+const SHUT: Array[Rect2i] = [Rect2i(-233, -330, 95, 75), Rect2i(252, -120, 130, 80)]      # until the Guard holds them too: nobody gets through the tip of the spur or the canyon
+const INNER := Vector2(227, 215)       # where the canyon lets go of whoever came through it
 var sky := PackedByteArray()
 var stones := PackedByteArray()
 var left := PackedByteArray()
@@ -17,13 +18,23 @@ func make(_s: int) -> void:
 	for k in c: height[k] = raw.decode_s16(k * 2) / 400.0
 	sky = f.get_buffer(c); stones = f.get_buffer(c); left = f.get_buffer(c); rocks = f.get_buffer(f.get_32() * 12).to_float32_array()
 	var tr := f.get_buffer(f.get_32() * 8).to_float32_array(); for k in tr.size() / 2: trees.append(Vector3(tr[k * 2], 0, tr[k * 2 + 1]))
-	flags.resize(GW * ROWS); wood.resize(GW * ROWS); mask.resize(c); bed_kind.resize(c); dug.resize(c)
+	flags.resize(GW * ROWS); wood.resize(GW * ROWS); for t in trees: var w := cell_of(Vector2(t.x, t.z)); wood[w.y * GW + w.x] = 1
+	mask.resize(c); bed_kind.resize(c); dug.resize(c)
 
 ## Once nobody moves the rocks any more: a big one is something to go round.
 func settle() -> void:
 	for k in rocks.size() / 3:
 		var s := rocks[k * 3 + 2]; if s < 1.6: continue
 		var p := cell_of(Vector2(rocks[k * 3], rocks[k * 3 + 1])); flags[p.y * GW + p.x] = int(s)
+	for r in SHUT: for z in range(r.position.y, r.end.y, 2): for x in range(r.position.x, r.end.x, 2): var p := cell_of(Vector2(x, z)); flags[p.y * GW + p.x] = 99
+
+## What the Guard dug, for the ground's picture; and no loose rock in a trench.
+func dug_by(p: Defence) -> void:
+	for k in mask.size(): dug[k] = 255 if mask[k] < -0.6 else int(150.0 * clampf(absf(mask[k]), 0.0, 1.0))
+	var r := PackedFloat32Array()
+	for k in rocks.size() / 3: var q := Vector2(rocks[k * 3], rocks[k * 3 + 1]); if p._in_trench(q, 3.0 + rocks[k * 3 + 2]) == 0.0: r.append_array([q.x, q.y, rocks[k * 3 + 2]])
+	rocks = r
+func show_trees() -> void: show_things()
 
 func show_ground() -> void:
 	mats.ground = Shapes.mat("res://scarp/scarp.gdshader"); var c := W * DEEP; var px := PackedByteArray(); px.resize(c * 4)
