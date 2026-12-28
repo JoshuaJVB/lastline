@@ -15,7 +15,7 @@ layout(set=0,binding=5,std430) buffer Coarse { uint coarse[]; };
 layout(set=0,binding=6,std430) buffer Height { float hgt[]; };
 layout(set=0,binding=7,std430) buffer Vis { uint vis[]; };       // per 2 m cell: how many guns can hit a bug standing there (+ bit 30 men see it, bit 31 edge); then which guns: 0-31, 32-63, 64-95; then how many guns can hit a creature as tall as a Warrior, +100 if riflemen can
 layout(set=0,binding=8,std430) buffer In {
-	vec4 cfg;            // spawn chance, share of termagants, chance that a shot of theirs hits a man in a trench at 40 m
+	vec4 cfg;            // spawn chance, share of termagants, chance that a shot of theirs hits a man in a trench at 40 m, 0 the whole front / half the width of the test field (trial/)
 	vec4 cfg2;           // guns, men, rays, blasts
 	vec4 blast[32];      // xyz, radius
 	vec4 node[16];       // the broods of the hive: x,z,radius,alive
@@ -25,7 +25,7 @@ layout(set=0,binding=8,std430) buffer In {
 	Ray ray[256];
 	vec4 col[226];       // every 8 m of x, two each: z of the five lines, z of the one still held
 	vec4 fort[8];        // strongpoints: x,z, radius of the trench round it, men in it
-	vec4 want[16];       // per brood, for its rush: x,z, 0 the trench as it stands / 1 storm the strongpoint there / 2 slip through there / 3 pin that stretch down, then charge it, m to either side
+	vec4 want[16];       // per brood, for its rush: x,z, 0 the trench as it stands / 1 storm the strongpoint there / 2 slip through there / 3 pin that stretch down, then charge it / 8 at whoever is there, past everybody else / 9 the same, the termagants first, m to either side
 	vec4 big[48];        // the big creatures, one by one: xyz, how tall (0 = not there)
 };
 layout(set=0,binding=9,std430) buffer Out { uint ready, alive, killed, leaked, shock, corpses, pad0, pad1; uint waiting[16], led[16]; uint why[8]; uint blows[1536]; uint best[256]; uint bigat[256]; uint aim[1536]; vec4 tpos[1536]; uint pelt[1536]; uint whizz[1536]; uint gants, darts, standing, pad2; };   // why: deaths by machine gun, rifle, shell; +4 for led bugs | aim: nearest bug each man can see, or n + which big creature | pelt, whizz: termagants' shots that hit each man, and that went close past him | bigat: per ray, cm to the first big creature, then which
@@ -62,6 +62,9 @@ const float CHARGE=0.6;          // share of the others in that charge
 const uint DARTS=4096u; const float DART=80.0;   // drawn at once; m/s
 const float BLOW=0.9;            // s to wind up a blow
 
+float wide(){ return cfg.w>0.0?cfg.w:NEXT; }
+float edge_(){ return cfg.w>0.0?cfg.w+2.0:EDGE; }
+float stout(float tall){ return tall>3.7?1.7:BIG_WIDE; }      // a carnifex
 uint pcg(uint v){ uint s=v*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
 uint rs;
 float rnd(){ rs=pcg(rs); return float(rs)/4294967296.0; }
@@ -95,8 +98,8 @@ float dens(vec2 p){
 }
 // A termagant looks for a man it can see from there and shoots at him. False: nobody.
 bool spit(vec3 p, uint i, vec4 at){      // at: the stretch the hive wants kept down, if any
-	int who=-1; float pd=1e9; vec3 e=p+vec3(0,1.1,0); bool told=at.z==3.0&&rnd()<0.75;      // now and then at whoever it sees, else some would never get a shot off
-	for(int j=0;j<int(cfg2.y);j++) if(man[j].w>0.0){ float l=distance(p.xz,man[j].xz); if(l>SPIT) continue; l*=0.4+rnd(); if(told&&abs(man[j].x-at.x)<at.w) l*=0.3; if(l<pd){ pd=l; who=j; } }
+	int who=-1; float pd=1e9; vec3 e=p+vec3(0,1.1,0); bool told=(at.z==3.0||at.z>7.5)&&rnd()<0.75;      // now and then at whoever it sees, else some would never get a shot off
+	for(int j=0;j<int(cfg2.y);j++) if(man[j].w>0.0){ float l=distance(p.xz,man[j].xz); if(l>SPIT) continue; l*=0.4+rnd(); if(told&&(at.z>7.5?distance(man[j].xz,at.xy)<at.w+5.0:abs(man[j].x-at.x)<at.w)) l*=0.3; if(l<pd){ pd=l; who=j; } }
 	if(who<0) return false; vec3 t=man[who].xyz+vec3(0,1.3,0); float l=distance(e.xz,t.xz), leaf=0.0; int N=int(l/1.5)+1;
 	for(int k=1;k<N;k++){ vec3 q=mix(e,t,float(k)/float(N)); leaf+=1.5*float(flags[ci(cell(q.xz))]); if(leaf>LEAF||(distance(q.xz,t.xz)>5.0&&height(q.xz)>q.y)) return false; }   // like the men: they look over the edge in front of them
 	vec3 to=t; if(rnd()<cfg.z*clamp(40.0/max(l,10.0),0.4,2.0)) atomicAdd(pelt[who],1u); else { float a=rnd()*6.28319, r=0.5+l*0.045*sqrt(rnd()); to+=vec3(cos(a)*r,sin(a)*r*0.5,sin(a)*r*0.4); if(r<1.6) atomicAdd(whizz[who],1u); }
@@ -114,13 +117,13 @@ mat3 roty(float y){ float c=cos(y),s=sin(y); return mat3(c,0,-s, 0,1,0, s,0,c); 
 mat3 rotx(float y){ float c=cos(y),s=sin(y); return mat3(1,0,0, 0,c,s, 0,-s,c); }
 void spawn(inout Agent g, float z){
 	float u=0.0;
-	for(int k=0;k<12;k++){ u=(rnd()-0.5)*2.0*(NEXT+8.0); float w=0.5+0.5*sin(u*0.05+pc.time*0.11+2.0*sin(u*0.013-pc.time*0.05)); float s=0.5+0.5*sin(u*0.011+pc.time*0.021+1.7*sin(u*0.004-pc.time*0.013)); if(rnd()<(0.12+0.88*w*w)*(0.1+0.9*s*s)) break; }   // comes in streams, and in broad swells that drift along the front
+	for(int k=0;k<12;k++){ u=(rnd()-0.5)*2.0*(cfg.w>0.0?cfg.w-3.0:NEXT+8.0); float w=0.5+0.5*sin(u*0.05+pc.time*0.11+2.0*sin(u*0.013-pc.time*0.05)); float s=0.5+0.5*sin(u*0.011+pc.time*0.021+1.7*sin(u*0.004-pc.time*0.013)); if(rnd()<(0.12+0.88*w*w)*(0.1+0.9*s*s)) break; }   // comes in streams, and in broad swells that drift along the front
 	float x=u, t=(rnd()-0.5)*0.22; g.p=vec4(x,height(vec2(x,z)),z,1.0); g.v=vec4(0,0,6,0); g.m.z=0.0; g.h=vec4(-1.0,0.0,sin(t),cos(t));
 	g.m.y=float(pcg(pcg(uint(int(floor((x+rnd()*7.0)/22.0)+64.0)))^uint(int(pc.time/3.0)*7919+int(z<SPAWN_Z+7.0)))%1000u)<cfg.y*1000.0?1.0:0.0;   // termagants come in broods of their own
 }
 // How dangerous a cell looks: every gun that can hit it, much more where one is firing now.
 float danger(int k, vec2 w){
-	uint m=vis[k]; float d=0.0; if(m==0u) return 0.0; if((m&0x80000000u)!=0u) d+=2.0*SEEN+0.4*(abs(w.x)-NEXT); if((m&0x40000000u)!=0u) d+=WATCHED;
+	uint m=vis[k]; float d=0.0; if(m==0u) return 0.0; if((m&0x80000000u)!=0u) d+=2.0*SEEN+0.4*(abs(w.x)-wide()); if((m&0x40000000u)!=0u) d+=WATCHED;
 	if((m&127u)!=0u) for(int s=0;s<MASKS;s++){ uint b=vis[k+GW*GH*(s+1)]; while(b!=0u){
 		int g=findLSB(b); b&=b-1u; if(gun[(g+s*32)*2].w<0.5) continue; g+=s*32;
 		vec2 e=normalize(w-gun[g*2].xz); float c=dot(e,gun[g*2+1].xy); d+=SEEN+HOT*smoothstep(0.970,0.995,c);
@@ -184,7 +187,7 @@ void main(){
 				if(ok){ tall+=100u; break; }
 			}
 			vis[i+uint(4*GW*GH)]=tall;
-			if(abs(w.x)>NEXT) m|=0x80000000u;   // the neighbours' guns
+			if(abs(w.x)>wide()) m|=0x80000000u;   // the neighbours' guns
 			vis[i]=m; vis[i+uint(GW*GH)]=who.x; vis[i+uint(2*GW*GH)]=who.y; vis[i+uint(3*GW*GH)]=who.z; if(pc.time<0.5) phi[i]=1e5; return;
 		}
 		bool by_fort=at_fort(w,WIRE+3.0); if(abs(w.y-line_z(w.x))<2.0&&!by_fort){ phi[i]=0.0; return; }
@@ -210,8 +213,8 @@ void main(){
 	}
 	if(pc.mode==12u){ // which shots meet a big creature, and how far on
 		if(i>=uint(cfg2.z)) return; vec3 o=ray[i].o.xyz, d=ray[i].d.xyz; float fl=length(d.xz); vec2 fd=d.xz/fl; uint m=0xffffffffu;
-		for(int b=0;b<BIGS;b++){ if(big[b].w<=0.0) continue; vec2 e=big[b].xz-o.xz; float al=dot(e,fd); if(al<0.0||al>ray[i].o.w||abs(e.x*fd.y-e.y*fd.x)>BIG_WIDE) continue;
-			float t=max(al-BIG_WIDE,0.0)/fl, y=o.y+d.y*t-big[b].y; if(y>-0.1&&y<big[b].w) m=min(m,(uint(t*100.0)<<8u)|uint(b)); }
+		for(int b=0;b<BIGS;b++){ if(big[b].w<=0.0) continue; vec2 e=big[b].xz-o.xz; float al=dot(e,fd); if(al<0.0||al>ray[i].o.w||abs(e.x*fd.y-e.y*fd.x)>stout(big[b].w)) continue;
+			float t=max(al-stout(big[b].w),0.0)/fl, y=o.y+d.y*t-big[b].y; if(y>-0.1&&y<big[b].w) m=min(m,(uint(t*100.0)<<8u)|uint(b)); }
 		bigat[i]=m; return;
 	}
 	if(i>=pc.n) return;
@@ -256,32 +259,36 @@ void main(){
 		else if(g.h.y<=0.0) for(int j=0;j<NODES;j++) if(node[j].w>0.5&&distance(p,node[j].xy)<node[j].z*(0.92+0.08*g.m.x)){ q=j; g.h.x=float(j); break; }      // the first ones hold the ground, so they come first
 		vec2 dir; float pace=1.0, press=0.28, room=2.0, state=0.0; bool strike=false, tight=false, gant=g.m.y>0.5, stand=false;
 		// Men within reach: a lone bug goes for the nearest; a led one for the man fewest others are on, and for the guns. Whoever has reached a man stays on him.
-		int prey=-1; float pd=1e9;
+		int prey=-1; float pd=1e9; bool past=q>=0&&want[q].z>7.5&&going[q/4][q%4]>0.0&&distance(p,want[q].xy)>want[q].w+7.0;      // told to go for one place: does not stop for others on the way
 		if(g.h.y<=0.0&&p.y>line(p.x,0)-20.0) for(int j=0;j<int(cfg2.y);j++) if(man[j].w>0.0){
-			float l=distance(p,man[j].xz); if(l>(gant?4.0:16.0)) continue; if(l<1.7) l-=50.0; else if(q>=0) l+=1.2*float(fine[ci(cell(man[j].xz))])-(man[j].w>1.5?6.0:0.0); if(l<pd){ pd=l; prey=j; } }
+			float l=distance(p,man[j].xz); if(l>(gant?4.0:past?3.0:cfg.w>0.0&&(q<0||(going[q/4][q%4]>0.0&&want[q].z<0.5))?45.0:16.0)) continue; if(l<1.7) l-=50.0; else if(q>=0) l+=1.2*float(fine[ci(cell(man[j].xz))])-(man[j].w>1.5?6.0:0.0); if(l<pd){ pd=l; prey=j; } }
 		if(prey>=0){ vec2 e=man[prey].xz-p; float l=length(e); dir=e/max(l,0.05); press=0.15; strike=l<1.7; if(strike) pace=0.05; }
 		else if(q>=0){
 			atomicAdd(led[q],1u); state=-1.0; float into=going[q/4][q%4]; vec2 over=vec2(clamp(node[q].x+(fract(g.m.x*71.3)-0.5)*1.9*node[q].z,p.x-38.0,p.x+38.0),0.0); over.y=line_z(over.x); int wish=into>0.0?int(want[q].z):0; bool late=wish==3&&!gant&&fract(g.m.x*191.3)<CHARGE&&abs(p.x-want[q].x)<110.0; if(wish==3) into+=gant?AHEAD:late?-LATER:0.0; float an=fract(g.m.x*71.3)*6.28319;
-				if(wish==1) over=want[q].xy+vec2(cos(an),sin(an))*11.0; else if(wish==2) over=vec2(want[q].x+(fract(g.m.x*71.3)-0.5)*2.0*want[q].w,line_z(want[q].x)); else if(late||(wish==3&&gant&&abs(p.x-want[q].x)<110.0)){ over.x=want[q].x+(fract(g.m.x*71.3)-0.5)*want[q].w*(gant?3.0:2.0); over.y=line_z(over.x); } over-=p; float ol=length(over);
-			bool rush=into>0.0&&ol<RUSH_FROM&&ol>RUSH_FROM-7.6*into;   // over the top, fanned out along the trench; the furthest start first, so all arrive together
+				if(wish>7){ over=want[q].xy+vec2(cos(an),sin(an))*want[q].w*sqrt(fract(g.m.x*37.7)); if(wish==9) into+=gant?AHEAD:-LATER; }
+				else if(wish==1) over=want[q].xy+vec2(cos(an),sin(an))*11.0; else if(wish==2) over=vec2(want[q].x+(fract(g.m.x*71.3)-0.5)*2.0*want[q].w,line_z(want[q].x)); else if(late||(wish==3&&gant&&abs(p.x-want[q].x)<110.0)){ over.x=want[q].x+(fract(g.m.x*71.3)-0.5)*want[q].w*(gant?3.0:2.0); over.y=line_z(over.x); } over-=p; float ol=length(over);
+			float from=wish>7?min(distance(node[q].xy,want[q].xy)+40.0,RUSH_FROM):RUSH_FROM; bool rush=into>0.0&&ol<from&&ol>from-7.6*into;   // over the top, fanned out along the trench; the furthest start first, so all arrive together
 			ivec2 jc=cell(p+(vec2(g.m.x,fract(g.m.x*57.3))-0.5)*2.4); float h0=phi[ci(jc)]; dir=vec2(0,0.001); tight=!rush&&to_line>-3.0;
 			for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; float d=h0-phi[ci(jc+ivec2(x,y))]; if(d>0.0&&d<9e4) dir+=normalize(vec2(x,y))*d*d; }
 			dir=normalize(dir+vec2(0,1e-4));
 			if(!seen&&!rush&&ol<RUSH_FROM&&to_line>HOLD_TO) atomicAdd(waiting[q],1u);
-			if(to_line<-3.0&&!(rush&&wish==1)) dir=g.h.zw;
+			if(to_line<-3.0&&!(rush&&(wish==1||wish>7))) dir=g.h.zw;
 			else if(!rush&&phi[k]>=nook(k,p)-0.5){ pace=0.04; room=5.0; press=0.35; }   // down in cover, no better place free: wait for the others
 			else if(seen){ pace=1.12; room=0.35; press=1.5; }        // in the open: apart, and quickly
 			else { pace=1.0; room=4.0; }
-			if(rush&&(to_line>-3.0||wish==1)){ dir=over/max(ol,0.1); if(wish==2) for(int f=0;f<8;f++) if(fort[f].w>0.0){ vec2 e=p-fort[f].xy; float l=length(e); if(l<32.0) dir+=e/max(l,1.0)*(32.0-l)*0.12; } dir=normalize(dir+vec2(0,1e-4)); pace=7.6/(6.0+2.0*g.m.x); room=1.0; press=0.5; }
+			if(rush&&(to_line>-3.0||wish==1||wish>7)){ dir=over/max(ol,0.1); if(wish==2) for(int f=0;f<8;f++) if(fort[f].w>0.0){ vec2 e=p-fort[f].xy; float l=length(e); if(l<32.0) dir+=e/max(l,1.0)*(32.0-l)*0.12; } dir=normalize(dir+vec2(0,1e-4)); pace=7.6/(6.0+2.0*g.m.x); room=1.0; press=0.5; }
 			g.h.zw=normalize(mix(g.h.zw,vec2(dir.x*0.5,max(dir.y,0.3)),1.0-exp(-1.5*dt)));
 		} else if(g.h.y>0.0){
 			g.h.y-=dt; atomicAdd(shock,1u); state=-2.0; float e=g.m.x*6.28318+pc.time*(g.m.x-0.5)*9.0; dir=vec2(cos(e),sin(e)); pace=0.1+0.45*step(0.4,fract(pc.time*0.8+g.m.x*31.0));
 		} else { // on its own: straight on, no steering towards others: that pulled them into single files
-			if(p.x*g.h.z>0.0&&abs(p.x)>EDGE-6.0) g.h.z=-g.h.z; g.h.w=max(g.h.w,0.35);
-			dir=g.h.zw; 
+			if(p.x*g.h.z>0.0&&abs(p.x)>edge_()-6.0) g.h.z=-g.h.z; g.h.w=max(g.h.w,0.35);
+			dir=g.h.zw;
+			if(cfg.w>0.0&&gant&&to_line<GUN_RANGE&&to_line>0.0){      // nobody tells it anything any more: it hides, and stays there
+				if(!seen){ pace=0.03; room=4.0; } else { float h0=phi[k]; vec2 e=vec2(0,-0.001); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ float d=h0-phi[ci(c+ivec2(x,y))]; if(d>0.0&&d<9e4) e+=normalize(vec2(x,y)+1e-5)*d*d; } dir=normalize(e); }
+				tight=true; }
 		}
 		if(gant&&prey<0&&g.h.y<=0.0&&!tight){   // termagants do not run in with the others: they stop where they can see the men, best where few machine guns see them, and shoot
-			float own=mix(STAND,STAND_TO,fract(g.m.x*43.7)), z=q>=0&&int(want[q].z)==1&&going[q/4][q%4]>0.0?distance(p,want[q].xy)-12.0:to_line;
+			float own=mix(STAND,STAND_TO,fract(g.m.x*43.7)), z=q>=0&&(int(want[q].z)==1||want[q].z>7.5)&&going[q/4][q%4]>0.0?distance(p,want[q].xy)-(want[q].z>7.5?0.0:12.0):to_line;
 			bool sees=(vis[k]&0x40000000u)!=0u; stand=z>2.0&&(g.v.y>=0.0||z<BLIND)&&(sees?z<own||(z<SPIT-6.0&&(vis[k]&127u)<=2u):z<BLIND); if(stand){ pace=0.03; press=0.6; room=2.0; g.v.w-=dt; atomicAdd(standing,1u); g.v.y+=dt; if(g.v.w<=0.0){ bool hit=spit(g.p.xyz,i,q>=0&&going[q/4][q%4]>0.0?want[q]:vec4(0)); g.v.w=hit?SPIT_EVERY*(0.7+0.6*rnd()):0.8; g.v.y=hit?0.0:-0.9; }      // nobody to be hit from here: a few metres further on, then another look
 				 float turn=off(atan(dir.x,dir.y)-g.m.z); g.m.z+=turn*(1.0-exp(-5.0*dt)); }
 		}
@@ -292,7 +299,7 @@ void main(){
 		float near=0.0; vec2 shove=vec2(0); for(int b=0;b<BIGS;b++) if(big[b].w>0.0){ vec2 e=p-big[b].xz; float l=length(e), r=ROOMY*(0.75+0.5*g.m.x)*(tight?1.0:0.6); if(l<r){ want=mix(want,e/max(l,0.05)*7.0,smoothstep(r,r*0.6,l)*(strike?0.0:1.0)); near=1.0; if(!strike&&l<r*0.62) shove+=e/max(l,0.05)*min(r*0.62-l,9.0*dt); } }
 		float wl=length(want); if(wl>8.5) want*=8.5/wl;
 		g.v.xz=mix(g.v.xz,want,1.0-exp(-6.0*dt)); vec2 np=p+g.v.xz*dt+shove;
-		np.x=clamp(np.x,-EDGE-4.0,EDGE+4.0);
+		np.x=clamp(np.x,-edge_()-4.0,edge_()+4.0);
 		if(state==-1.0&&near==0.0&&!seen&&tight&&vis[ci(cell(np))]!=0u&&phi[ci(cell(np))]>phi[k]){ if(vis[ci(cell(vec2(np.x,p.y)))]==0u) np.y=p.y; else if(vis[ci(cell(vec2(p.x,np.y)))]==0u) np.x=p.x; else np=p; }   // keeps its head down: not jostled out of cover
 		if(strike){ vec2 e=man[prey].xz-p; g.m.z=atan(e.x,e.y); g.v.y+=dt; if(g.v.y>BLOW){ g.v.y=0.0; atomicAdd(blows[prey],1u); } } else if(gant&&g.v.y<0.0&&!stand) g.v.y=min(g.v.y+dt,0.0); else if(!stand) g.v.y=g.m.x*0.5*BLOW;
 		float pile=tight||near>0.0?0.0:clamp((here-9.0)*0.16,0.0,3.0)*fract(g.m.x*131.7);   // in cover nobody climbs on the others

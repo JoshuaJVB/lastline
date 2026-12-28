@@ -30,6 +30,7 @@ var guns_changed := true
 var prefill := 0.045
 var gants := 0.22                    # share of the swarm that are termagants. Ours
 var aims := 0.015                    # chance that a termagant's shot hits a man in a trench 40 m away. Ours
+var wide := 0.0                      # half the width of the test field, 0 = the whole front
 var darts: MultiMeshInstance3D       # their shots, written by the shader
 const DARTS := 4096                  # as in the shader
 const OUT := 39104 + MEN * 8 + 16
@@ -72,7 +73,7 @@ func _mk(bytes: int, data := PackedByteArray()) -> RID:
 func step(dt: float) -> void:
 	time += dt; _frame += 1
 	var nr := mini(rays.size() / 2, 256); var nb := mini(blasts.size(), 32)
-	var a := PackedVector4Array([Vector4(spawn_p, gants, aims, 0), Vector4(guns.size() / 2, men.size(), nr, nb)])
+	var a := PackedVector4Array([Vector4(spawn_p, gants, aims, wide), Vector4(guns.size() / 2, men.size(), nr, nb)])
 	var pad := func(src: PackedVector4Array, size_: int) -> void: var b := src.slice(0, size_); b.resize(size_); a.append_array(b)
 	pad.call(PackedVector4Array(blasts), 32); pad.call(nodes, NODES); for k in NODES / 4: a.append(Vector4(going[k * 4], going[k * 4 + 1], going[k * 4 + 2], going[k * 4 + 3]))
 	pad.call(guns, 192); pad.call(men, MEN); pad.call(rays, 512); pad.call(cols, 226); pad.call(forts, 8); pad.call(want, NODES); pad.call(bigs, BIGS)
