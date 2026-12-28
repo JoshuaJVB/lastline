@@ -103,7 +103,7 @@ func _where() -> int:
 	var best := 0; var least := 1e9
 	for r in branches:
 		var here := 0; for u in broods: here += int(u.kind != GUN and u.branch == r.n and living(u) > 0)
-		var few := 0; for k in men.SECS: if absf(men.mid(k) - r.home) < 110.0: few += men.men_of(mini(men.held[k], Garrison.LAST), k).size()
+		var few := 0; for k in men.SECS: if absf(men.mid(k) - r.home) < 110.0: few += men.men_of(mini(men.held[k], Garrison.LAST) * men.SECS + k).size()
 		var v := here * 60.0 + few + rng.randf() * 10.0; if v < least: least = v; best = r.n
 	return best
 
@@ -161,7 +161,7 @@ func _goal(u: Brood, r: Branch) -> Vector2:
 func _aim(r: Branch) -> Vector4:
 	var k := men.sec_of(r.place.x); if men.held[k] != Garrison.LAST: return _weak(r) if pins and men.held[k] < Garrison.LAST else Vector4()
 	var n := men.fort_of(k); var f := b.plan.forts[n]
-	if r.waiting > STORM * men.men_of(Garrison.LAST, k).size(): return Vector4(f.c.x, f.c.y, 1, 0)
+	if r.waiting > STORM * men.men_of(Garrison.LAST * men.SECS + k).size(): return Vector4(f.c.x, f.c.y, 1, 0)
 	var best := Vector4(); var least := 1e9
 	for g: int in [n - 2, n]:
 		if g < 0 or g > b.plan.forts.size() - 3: continue

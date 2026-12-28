@@ -5,9 +5,9 @@ func _ready() -> void:
 	for n in p.forts.size() if m.arg("drill", "") == "" else 0:
 		var o := p.forts[n]; var up := 0; var steps := 0; var jump := 0.0; var posts: Array = g.fposts[n]
 		for q: int in posts:                     # from the fourth line in, and out again
-			var e := g.posts[q]; var was := g.pos[0]; var st := g.state[0]; var wy := g.why[0]; var a := g.nearest(3, Vector2(o.c.x + 30.0, 0)); var l := p.lines[3][a]
-			g.pos[0] = Vector3(l.x, 0, l.y); g._walk_to(0, e.line, e.idx, Vector2(e.at.x, e.at.z), Garrison.JOB); var w := g.way[0].duplicate()
-			g.pos[0] = e.at; g._walk_to(0, 3, a, l, Garrison.JOB); w.append_array(g.way[0]); g.pos[0] = was; g.state[0] = st; g.why[0] = wy
+			var e := g.posts[q]; var was := g.pos[0]; var st := g.state[0]; var wy := g.why[0]; var a := p.nearest(3, Vector2(o.c.x + 30.0, 0)); var l := p.lines[3][a]
+			g.pos[0] = Vector3(l.x, 0, l.y); g._walk_to(0, Vector2(e.at.x, e.at.z), Garrison.JOB); var w := g.way[0].duplicate()
+			g.pos[0] = e.at; g._walk_to(0, l, Garrison.JOB); w.append_array(g.way[0]); g.pos[0] = was; g.state[0] = st; g.why[0] = wy
 			for k in range(1, w.size()): steps += 1; var d := w[k].distance_to(w[k - 1]); jump = maxf(jump, d); up += int(absf(m.land.ground(w[k].x, w[k].y) - m.land.ground(w[k - 1].x, w[k - 1].y)) > 0.9 * maxf(d, 0.6))
 		var hit := 0; var all := 0; var own := 0; var back := 0; var backs := 0      # ground round it that the guns can hit: its own, and those of all strongpoints
 		for a in 24: for r: float in [16.0, 25.0, 40.0, 60.0, 80.0]:
@@ -79,9 +79,9 @@ func _hits(m: Front, u: Defence.Gun, q: Vector2) -> bool:
 ## Everybody is already there: men of the lines ahead fill the strongpoints, the rest are taken off.
 func _back(g: Garrison) -> void:
 	for k in g.SECS:
-		g.held[k] = Garrison.LAST
-		for l in Garrison.LAST: for i in g.men_of(l, k):
-			var o := g.open_post(Garrison.LAST, k, g.pos[i].x) if g.men_of(Garrison.LAST, k).size() < 30 else -1
+		for l in Garrison.LAST: g._turn_over(l * g.SECS + k, true)
+		for l in Garrison.LAST: for i in g.men_of(l * g.SECS + k):
+			var o := g.open_post(Garrison.LAST * g.SECS + k, g._at(i)) if g.men_of(Garrison.LAST * g.SECS + k).size() < 30 else -1
 			if o < 0: g._gone(i)
 			else: g.free_(i); g.post[i] = o; g.posts[o].man = i; g.pos[i] = g.posts[o].at; g.state[i] = Garrison.POST; g.why[i] = Garrison.HOLD
 func _shots(m: Front, pre: String) -> void:

@@ -64,15 +64,15 @@ func _draw() -> void:
 		var h := b.men.held[k]
 		for l in Defence.LINES - 1:
 			var r := Rect2(k * 28, l * 20, 26, 17); var c := Color(0.55, 0.12, 0.10, 0.85) if l < h else Color(0.42, 0.50, 0.33, 0.9)
-			if l >= h: c = c.lerp(Color(0.92, 0.48, 0.08, 0.95), clampf((0.75 - b.men.nerve_at(l, k)) / 0.65, 0.0, 1.0))      # the more frightened, the more orange
-			if l == h - 1 and b.men.push[k] >= 0.0 and fposmod(b.clock * 2.0, 1.0) < 0.5: c = Color(0.95, 0.80, 0.35)
+			if l >= h: c = c.lerp(Color(0.92, 0.48, 0.08, 0.95), clampf((0.75 - b.men.nerve_at(l * b.men.SECS + k)) / 0.65, 0.0, 1.0))      # the more frightened, the more orange
+			if l == h - 1 and b.men.push[l * b.men.SECS + k] >= 0.0 and fposmod(b.clock * 2.0, 1.0) < 0.5: c = Color(0.95, 0.80, 0.35)
 			draw_rect(r, c); var n: int = b.men.by[l][k].reduce(func(a, o): return a + int(b.men.posts[o].man >= 0), 0)
 			if l >= h or n > 0: draw_string(ThemeDB.fallback_font, r.position + Vector2(0, 14), str(n), HORIZONTAL_ALIGNMENT_CENTER, 26, 13, Color(1, 1, 1, 0.9))
-			if l >= h: _bar(r, b.men.supply(l, k))
+			if l >= h: _bar(r, b.men.supply(l * b.men.SECS + k))
 	for n in b.plan.forts.size():      # on the last line a bar over its three sectors, on the third a box where it stands
 		var back := b.plan.forts[n].line == Garrison.LAST; var men := b.men.inside(n).size(); var gone := b.men.gone[n] == 1 or (back and range(b.men.SECS).any(func(k): return b.men.fort_of(k) == n and b.men.held[k] > Garrison.LAST))
 		var r := Rect2(n / 2 * _wide(), 80, _wide() - 2, 17) if back else Rect2(n / 2 * _wide() + _wide() - 13, 39, 24, 19); draw_rect(r, Color(0.55, 0.12, 0.10, 0.95) if gone else Color(0.42, 0.50, 0.33, 0.95)); if not back: draw_rect(r, Color(0.95, 0.80, 0.35) if b.men.cut[n] else Color(0.1, 0.1, 0.1), false, 2.0)
-		draw_string(ThemeDB.fallback_font, r.position + Vector2(0, 14), str(men), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 13, Color(1, 1, 1, 0.9)); if not gone: _bar(r, b.men.supply(-1, n))
+		draw_string(ThemeDB.fallback_font, r.position + Vector2(0, 14), str(men), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 13, Color(1, 1, 1, 0.9)); if not gone: _bar(r, b.men.supply(n, true))
 	if on != NOTHING: draw_rect(_box(on).grow(1.5), Color(1.0, 0.95, 0.5), false, 3.0)
 ## How much the machine guns there still have: a thin line along the bottom, red when it runs short.
 func _bar(r: Rect2, v: float) -> void:

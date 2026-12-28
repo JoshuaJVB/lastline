@@ -79,14 +79,14 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 		for b: Array in [[Vector3(0, 0, -1.3), Vector3(0.22, 0.24, 2.4)], [Vector3(0, -0.1, 0.3), Vector3(0.45, 0.5, 0.9)]]:
 			var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = b[1]; mi.mesh = x; mi.material_override = iron; mi.position = b[0]; n.add_child(mi)
 	var bag := StandardMaterial3D.new(); bag.albedo_color = Color(0.30, 0.25, 0.17); bag.roughness = 0.9
-	for i in 11: var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = Vector3(0.9, 1.5, 2.6); mi.mesh = x; mi.material_override = bag; mi.visible = false; add_child(mi); _bars.append(mi)
+	for i in 24: var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = Vector3(0.9, 1.5, 2.6); mi.mesh = x; mi.material_override = bag; mi.visible = false; add_child(mi); _bars.append(mi)
 	for m in plan.mortars: _tubes.append({"pos": m, "cool": rng.randf_range(2.0, 6.0), "cell": -1, "miss": 0.0})
 	for a in plan.artillery.size():
 		var n := Node3D.new(); n.position = plan.artillery[a] - Vector3(0, 1.0, 0); n.position.y = land.ground(n.position.x, n.position.z); add_child(n)
 		var tube := Node3D.new(); tube.position = Vector3(0, 1.5, 0); tube.rotation.x = 0.5; n.add_child(tube); _field.append(tube)
 		for b: Array in [[tube, Vector3(0, 0, -2.2), Vector3(0.34, 0.34, 4.6)], [tube, Vector3(0, -0.05, 0.4), Vector3(0.7, 0.7, 1.4)], [n, Vector3(0, 1.3, -0.5), Vector3(2.4, 1.5, 0.12)], [n, Vector3(-0.95, 0.65, 0), Vector3(0.25, 1.3, 1.3)], [n, Vector3(0.95, 0.65, 0), Vector3(0.25, 1.3, 1.3)], [n, Vector3(0, 0.35, 2.0), Vector3(0.35, 0.3, 3.4)]]:
 			var mi := MeshInstance3D.new(); var x := BoxMesh.new(); x.size = b[2]; mi.mesh = x; mi.material_override = iron; mi.position = b[1]; b[0].add_child(mi)
-	for b in plan.artillery.size() / 4: _bats.append({"cool": rng.randf_range(4.0, SALVO_EVERY), "x": (plan.artillery[b * 4].x + plan.artillery[b * 4 + 3].x) * 0.5, "first": b * 4})
+	for b in plan.artillery.size() / 4: _bats.append({"cool": rng.randf_range(4.0, SALVO_EVERY), "pos": (plan.artillery[b * 4] + plan.artillery[b * 4 + 3]) * 0.5, "first": b * 4})
 	men = Garrison.new(); if belt > 0.0: men.belt = belt
 	men.setup(self, land, plan); men.idle = idle; men.fear = fear; men.nervy = nervy
 	_bear = _multi(Shapes.guard(), men.hands.size() * 2, "res://shaders/guard.gdshader"); _load = _boxes(Vector3(0.62, 0.42, 0.40), Color(0.22, 0.24, 0.13), men.hands.size()); _poles = _boxes(Vector3(0.62, 0.05, 2.0), Color(0.42, 0.40, 0.33), men.hands.size())
@@ -139,24 +139,23 @@ func _draw_men() -> void:
 		for o: int in men.fposts[plan.guns[g].fort]: if men.posts[o].gun == g: _guns[g].position = men.posts[o].at + Vector3(0, 1.55, 0); if men.posts[o].man >= 0: _guns[g].rotation = Vector3(0.1, men.yaw[men.posts[o].man], 0)
 	for b in _bars.size():
 		_bars[b].visible = b < men.blocks.size()
-		if _bars[b].visible: var k: Array = men.blocks[b]; var ln := plan.lines[k[0]]; var h := men.nearest(k[0], Vector2(k[1], plan.z_at(k[0], k[1]))); _bars[b].position = plan.at(ln[h], 0.7)
+		if _bars[b].visible: _bars[b].position = plan.at(men.blocks[b], 0.7)
 
 func corpse(p: Vector3) -> void:
 	var s := rng.randf(); _dead.set_instance_transform(_di, Transform3D(Basis(Vector3.UP, s * TAU) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(p.x, land.ground(p.x, p.z) + 0.25, p.z))); _dead.set_instance_custom_data(_di, Color(s, 0, 0, 1)); _di = (_di + 1) % 1200
 
-func tell(what: String, k: int, l: int) -> void:
-	if l < 0: _say("Strongpoint %d " % (k + 1) + {"cut off": "is cut off", "reached": "can be reached again", "lost": "has fallen", "manned": "is manned again"}[what]); return
-	var line: String = ["front", "second", "third", "fourth", "last"][l] + " line"; var s := "Sector %d " % (k + 1)
-	if l == Garrison.LAST: line = "strongpoint %d" % (men.fort_of(k) + 1) + (" has fallen" if what == "broken" else "")
-	_say(s + {"back": "falls back to the %s", "forward": "goes forward to retake the %s", "taken": "has retaken the %s", "failed": "fails to retake the %s", "broken": "is gone: %s"}[what] % line)
+func tell(what: String, k: int, fort := false) -> void:      # k: a stretch, or a strongpoint
+	if fort: _say("Strongpoint %d " % (k + 1) + {"cut off": "is cut off", "reached": "can be reached again", "lost": "has fallen", "manned": "is manned again"}[what]); return
+	var e := plan.stretches[k]; var to := e.back[0] if what == "back" else k
+	_say(plan.where(k) + " " + {"back": "falls back to the %s", "forward": "goes forward to retake the %s", "taken": "has retaken the %s", "failed": "fails to retake the %s", "broken": "is gone: %s has fallen"}[what] % plan.trench(to))
 func tell_ammo(what: String, k: int) -> void:
-	_say("Sector %d: a machine gun is out of ammunition" % (k + 1) if what == "gun" else "Sector %d: the ammunition dump is lost" % (k + 1) if what == "dump" else "Strongpoint %d is out of ammunition" % (k + 1))
+	_say(plan.where(k) + ": a machine gun is out of ammunition" if what == "gun" else plan.where(k) + ": the ammunition dump is lost" if what == "dump" else "Strongpoint %d is out of ammunition" % (k + 1))
 var _told := {}
 func tell_nerve(what: String, k: int) -> void:
 	if clock - _told.get(what + str(k), -99.0) < (40.0 if what == "pinned" else 12.0): return
-	_told[what + str(k)] = clock; _say("Sector %d: " % (k + 1) + ("pinned down by fire" if what == "pinned" else "a squad breaks and runs" if what == "ran" else "a squad has rallied"))
+	_told[what + str(k)] = clock; _say(plan.where(k) + ": " + ("pinned down by fire" if what == "pinned" else "a squad breaks and runs" if what == "ran" else "a squad has rallied"))
 func tell_crew(what: String, n: int, c: Garrison.Crew) -> void:
-	_say(("Battery %d: a gun crew is dead" % ((n - plan.mortars.size()) / 4 + 1) if c.field else "Sector %d: a mortar crew is dead" % (c.sec + 1)) if what == "dead" else "Sector %d: a mortar crew leaves its pit" % (c.sec + 1))
+	_say(("Battery %d: a gun crew is dead" % ((n - plan.mortars.size()) / 4 + 1) if c.field else plan.near_name(plan.mortars[n]) + ": a mortar crew is dead") if what == "dead" else plan.near_name(plan.mortars[n]) + ": a mortar crew leaves its pit")
 func tell_brood(what: String, k: int, kind: int) -> void:
 	if clock - _told.get(what + str(k), -99.0) < 15.0: return
 	_told[what + str(k)] = clock; _say("Sector %d: " % (k + 1) + ("Warriors are in the trench" if what == "in" else "a brood of Warriors is dead, the bugs there are on their own" if kind == Overmind.GUN else "a brood of Warriors is dead"))
@@ -202,11 +201,7 @@ func _explode(p: Vector3, r: float, heavy: bool) -> void:
 
 # --- the mortars: quick and exact on ground worked out beforehand; anywhere else somebody has to see it, and the first shells fall wide
 
-func _safe(x: float, z: float) -> bool:      # no shells on a trench our men are in, or are on their way to
-	var k := men.sec_of(x); var h := men.held[k]
-	if men.push[k] >= 0.0: h -= 1
-	for n in plan.forts.size(): if men.gone[n] == 0 and Vector2(x, z).distance_to(plan.forts[n].c) < 28.0: return false
-	return z < plan.z_at(mini(h, Garrison.LAST), clampf(x, 1 - plan.HALF, plan.HALF - 1)) - (14.0 if h < Garrison.LAST else 32.0)
+func _safe(x: float, z: float) -> bool: return plan.safe(men, Vector2(x, z))
 
 func _mortars(dt: float) -> void:
 	for q in _tubes.size():
@@ -214,15 +209,14 @@ func _mortars(dt: float) -> void:
 		var hands := men.serving(q); if hands == 0: t.cool = 1.0; t.cell = -1; continue
 		t.cool = 2.0 / hands * TUBE_EVERY * rng.randf_range(0.8, 1.2); var best := 7.0; var cell := -1
 		for n in 26:                            # what the men report: crowds in the open, or in a trench they have lost
-			var x := clampf(t.pos.x + rng.randf_range(-230, 230), 4 - plan.HALF, plan.HALF - 4); var k := men.sec_of(x); var z := plan.z_at(mini(men.held[k], Garrison.LAST), x) - rng.randf_range(15, 150)
-			if not _safe(x, z): continue
-			var c := int((z + 500) / 8) * Horde.CW + int((x + 450) / 8); var v: float = horde.coarse[c] * (1.6 if c == t.cell else 1.0)
+			var w := plan.out_there(men, rng, t.pos, 230.0, 15.0, 150.0); if not plan.safe(men, w): continue
+			var c := plan.cell(w); var v: float = horde.coarse[c] * (1.6 if c == t.cell else 1.0)
 			if v > best: best = v; cell = c
 		if cell >= 0:
 			t.miss = maxf(t.miss * 0.45, 1.5) if cell == t.cell else 11.0
 			t.cell = cell; var a := rng.randf() * TAU; shell(Vector3(cell % Horde.CW * 8.0 - 446.0 + cos(a) * t.miss, 0, cell / Horde.CW * 8.0 - 496.0 + sin(a) * t.miss), SHELL_R, 1.6, false); continue
 		t.cell = -1; var near: Array[Vector3] = []
-		for m in plan.marks: if absf(m.x - t.pos.x) < 230.0 and _safe(m.x, m.z): near.append(m)
+		for m in plan.marks: if plan.apart(Vector2(m.x, m.z), Vector2(t.pos.x, t.pos.z)) < 230.0 and _safe(m.x, m.z): near.append(m)
 		if near.size(): var m: Vector3 = near[rng.randi() % near.size()]; shell(m + Vector3(rng.randf_range(-7, 7), 0, rng.randf_range(-7, 7)), SHELL_R, 1.2, false)
 
 # --- the field guns: whole salvoes on the thickest crowd anyone can see; when there is none, on woods and gullies where the maps say a swarm could gather
@@ -239,13 +233,13 @@ func _batteries(dt: float) -> void:
 		if ready.is_empty(): b.cool = 2.0; continue
 		b.cool = SALVO_EVERY * rng.randf_range(0.85, 1.15); var best := 40.0; var at := Vector2.INF; var seen := true
 		for n in 40:
-			var x := clampf(b.x + rng.randf_range(-260, 260), 8 - plan.HALF, plan.HALF - 8); var z := hold_z(x) - rng.randf_range(35, 210); var v := 0.0; var c := int((z + 500) / 8) * Horde.CW + int((x + 450) / 8)
+			var q := plan.out_there(men, rng, b.pos, 260.0, 35.0, 210.0); var v := 0.0; var c := plan.cell(q)
 			for j in range(-1, 2): for i in range(-1, 2): v += horde.coarse[clampi(c + j * Horde.CW + i, 0, Horde.CW * Horde.CH - 1)]
-			if v > best: best = v; at = Vector2(x, z + 8.0)      # they will have come on a little by the time it lands
+			if v > best: best = v; at = q + Vector2(0, 8.0)      # they will have come on a little by the time it lands
 		if at == Vector2.INF:
 			seen = false; best = 0.0
 			for n in 30:
-				var x := clampf(b.x + rng.randf_range(-200, 200), 15 - plan.HALF, plan.HALF - 15); var z := maxf(hold_z(x) - rng.randf_range(130, 240), -470.0); var g := land.ground(x, z)
+				var q := plan.out_there(men, rng, b.pos, 200.0, 130.0, 240.0); var x := q.x; var z := maxf(q.y, -470.0); var g := land.ground(x, z)
 				var low := (land.ground(x - 14, z) + land.ground(x + 14, z) + land.ground(x, z - 14) + land.ground(x, z + 14)) * 0.25 - g + (3.0 if land.in_wood(x, z) else 0.0)
 				if low > best: best = low; at = Vector2(x, z)
 			if at == Vector2.INF: continue
@@ -267,7 +261,7 @@ func step(dt: float) -> void:
 	_look -= dt; if _look <= 0.0: _look = 1.5; horde.guns_changed = true      # what the men can see changes as they come and go
 	horde.spawn_p = clampf(inflow * dt / maxf(horde.ready_(), 1.0), 0.0, 1.0) if clock > 0.3 else 0.0
 	horde.step(dt)
-	if not over: over = men.held.count(Garrison.LINES) == men.SECS; if over: news.append("The %s is gone" % what)
+	if not over: over = men.lost.count(1) == men.lost.size(); if over: news.append("The %s is gone" % what)
 
 func _process(delta: float) -> void:
 	if not paused: for i in int(rate): step(minf(delta, 1.0 / 30.0) if fixed <= 0.0 else fixed)
@@ -276,7 +270,8 @@ func _process(delta: float) -> void:
 ## Where the worst of it is right now.
 func hottest() -> Vector3:
 	var best := -1.0; var at := Vector3.ZERO
-	for k in men.SECS:
-		var h := mini(men.held[k], Garrison.LAST); var v: float = men.bugs[h][k] + (120.0 if men.push[k] >= 0.0 else 0.0) + (150.0 if clock - men.fell[k] < 15.0 else 0.0) + (150.0 if men.fled.any(func(e: Array) -> bool: return e[2] == k and clock - e[0] < 12.0) else 0.0); var x := men.mid(k)
-		if v > best: best = v; at = Vector3(x, 0, plan.z_at(h, x) - 6.0)
+	for k in plan.stretches.size():
+		if not men.active(k): continue
+		var e := plan.stretches[k]; var v: float = men.swarm[k] + (120.0 if men._pushing(k) else 0.0) + (150.0 if clock - men.fell[k] < 15.0 else 0.0) + (150.0 if men.fled.any(func(f: Array) -> bool: return f[7] == k and clock - f[0] < 12.0) else 0.0)
+		if v > best: best = v; at = Vector3(e.mid.x + e.face.x * 6.0, 0, e.mid.y + e.face.y * 6.0)
 	return at
