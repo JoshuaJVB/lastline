@@ -23,9 +23,11 @@ func _input(e: InputEvent) -> void: if e is InputEventMouse: mouse = e.position
 func _has_point(p: Vector2) -> bool: return Rect2(0, -16, b.men.SECS * 28, 114).has_point(p)
 func _gui_input(e: InputEvent) -> void:
 	if not (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT): return
-	accept_event(); var t := _box_at(e.position); var x := b.men.mid(t.x); var p := Vector2(x, b.plan.z_at(t.y, x)) if t.z < 0 else b.plan.forts[t.z].c
+	accept_event(); var t := _box_at(e.position); if t == NOTHING: return
+	var p := _place(t) if t.z < 0 else b.plan.forts[t.z].c
 	p.x = clampf(p.x, -390.0, 390.0); cam.set_tactical(true); cam.turn = 0.0; cam.dist = CLOSE; cam.focus = Vector3(p.x, b.land.ground(p.x, p.y), p.y - 10.0)
 
+func _place(t: Vector3i) -> Vector2: var x := b.men.mid(t.x); return Vector2(x, b.plan.z_at(t.y, x))
 ## Which box is there. On a sector's number: the trench its men hold now.
 func _box_at(p: Vector2) -> Vector3i:
 	var k := clampi(int(p.x / 28.0), 0, b.men.SECS - 1); var l := clampi(int(p.y / 20.0), 0, Garrison.LAST); if p.y < 0.0: l = mini(b.men.held[k], Garrison.LAST)
@@ -48,16 +50,24 @@ func _light() -> void:
 	if _mark == null:
 		_mark = MeshInstance3D.new(); var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.no_depth_test = true; _mark.material_override = m; b.add_child(_mark)
 	_mark.visible = on != NOTHING; if on == NOTHING or on == _of: return
-	_of = on; var way := PackedVector2Array()
+	_of = on; var way := PackedVector2Array(); var ways: Array[PackedVector2Array] = []
 	if on.z >= 0: for a in 41: way.append(b.plan.forts[on.z].c + Vector2.from_angle(a * TAU / 40.0) * Defence.RING)
-	else: for x in range(int(b.men.mid(on.x) - b.plan.HALF / b.men.SECS) + 1, int(b.men.mid(on.x) + b.plan.HALF / b.men.SECS), 2): way.append(Vector2(x, b.plan.z_at(on.y, x)))
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var last := []
+	else: ways = _ways()
+	if way.size(): ways.append(way)
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for w in ways: _ribbon(st, w)
+	_mark.mesh = st.commit()
+## The trench the mouse is on, as one or more runs of points.
+func _ways() -> Array[PackedVector2Array]:
+	var way := PackedVector2Array(); for x in range(int(b.men.mid(on.x) - b.plan.HALF / b.men.SECS) + 1, int(b.men.mid(on.x) + b.plan.HALF / b.men.SECS), 2): way.append(Vector2(x, b.plan.z_at(on.y, x)))
+	return [way]
+func _ribbon(st: SurfaceTool, way: PackedVector2Array) -> void:
+	var last := []
 	for i in way.size():
 		var side := (way[mini(i + 1, way.size() - 1)] - way[maxi(i - 1, 0)]).normalized().orthogonal() * WIDE; var row := []
 		for s: float in [-1.0, -0.86, 0.86, 1.0]: var p := way[i] + side * s; row.append(Vector3(p.x, b.land.ground(p.x, p.y) + 0.4, p.y))
 		if last.size(): for s in 3: st.set_color(Color(1.0, 0.92, 0.5, 0.10 if s == 1 else 0.85)); for v: Vector3 in [last[s], last[s + 1], row[s + 1], last[s], row[s + 1], row[s]]: st.add_vertex(v)
 		last = row
-	_mark.mesh = st.commit()
 func _draw() -> void:
 	for k in b.men.SECS: draw_string(ThemeDB.fallback_font, Vector2(k * 28, -4), str(k + 1), HORIZONTAL_ALIGNMENT_CENTER, 26, 14 if k == on.x else 11, Color(1.0, 0.93, 0.55) if k == on.x else Color(1, 1, 1, 0.65))
 	for k in b.men.SECS:

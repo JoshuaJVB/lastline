@@ -33,7 +33,7 @@ func _ready() -> void:
 	await get_tree().process_frame; await get_tree().process_frame
 	var t := Time.get_ticks_msec()
 	land = _new_land(); add_child(land); land.make(number); var t1 := Time.get_ticks_msec()
-	plan = Defence.new(); _wants(plan); plan.plan(land); land.dug_by(plan); var t2 := Time.get_ticks_msec(); land.show_ground(); land.show_trees(); _build(); took = Time.get_ticks_msec() - t; print("FRONT times land %d plan %d show %d ms" % [t1 - t, t2 - t1, took - (t2 - t)])
+	plan = _new_plan(); plan.plan(land); land.dug_by(plan); var t2 := Time.get_ticks_msec(); land.show_ground(); land.show_trees(); _build(); took = Time.get_ticks_msec() - t; print("FRONT times land %d plan %d show %d ms" % [t1 - t, t2 - t1, took - (t2 - t)])
 	cam.ground = land.ground; cam.trench_z = func(x: float) -> float: return plan.z_at(0, x)
 	cam.far_out = 700.0; cam.rear = 880.0; cam.set_tactical(true); overview(); cam._place(1.0); cam.set_process(true); _overlay(); show_view(0); _battle()
 	help.text = "Left click a shell (test tool)   - / + smaller or bigger flood   J where the fighting is worst   V gun cover / mortars / off\nN another land   R again   L the two-trench test   Space pause   T speed   H hide text\nWASD pan   Wheel zoom   Q/E turn   C whole front   2 from the front trench   F free camera\nTop right: men in each sector: point at a box to see that trench on the ground, click to go there; hold Alt to point at trenches on the ground; the line under them is ammunition, red when short\nA sector turns from green to orange as its men lose their nerve"
@@ -41,7 +41,8 @@ func _ready() -> void:
 
 # what another place has to itself: scarp/scarp.gd
 func _new_land() -> Land: return Land.new()
-func _wants(_p: Defence) -> void: pass
+func _new_plan() -> Defence: return Defence.new()
+func _new_strip() -> Strip: return Strip.new(fight)
 func _rules(_b: Battle) -> void: pass
 func _doors() -> Array: return [["Test field: carnifexes against a lascannon", "res://scenes/trial.tscn"], ["New ground: the cliff wall", "res://scenes/scarp.tscn"]]
 
@@ -125,7 +126,7 @@ func _overlay() -> void:
 var note := ""
 func _battle() -> void:
 	fight = Battle.new(); _rules(fight); fight.gants = float(arg("gants", str(fight.gants))); fight.aims = float(arg("aims", str(fight.aims))); fight.inflow = float(arg("inflow", str(fight.inflow))); fight.enough = int(arg("enough", str(fight.enough))); fight.fixed = float(arg("fixed", "0")); fight.belt = float(arg("belt", "0")); fight.idle = arg("idle", "") != ""; fight.fear = arg("fear", "1") == "1"; fight.nervy = float(arg("nervy", "1")); fight.rate = float(arg("speed", "1")); add_child(fight); fight.setup(land, plan, int(arg("seed", str(randi() % 1000))))
-	strip = Strip.new(fight); strip.cam = cam; strip.set_anchors_preset(Control.PRESET_TOP_RIGHT); strip.position += Vector2(-352, 24); ui.add_child(strip)
+	strip = _new_strip(); strip.cam = cam; strip.set_anchors_preset(Control.PRESET_TOP_RIGHT); strip.position += Vector2(-352, 24); ui.add_child(strip)
 	news = _label(Control.PRESET_TOP_RIGHT, Vector2(-392, 132)); news.add_theme_font_size_override("font_size", 14)
 
 func _process(_d: float) -> void:

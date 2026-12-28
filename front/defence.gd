@@ -288,6 +288,7 @@ func _guns() -> void:
 
 func pit_yaw(p: int) -> float: return wrapf(p * TAU / PITS, -PI, PI)
 func pit_at(n: int, p: int, r: float) -> Vector2: return forts[n].c + Vector2(sin(pit_yaw(p)), -cos(pit_yaw(p))) * r
+func stair(_n: int) -> Vector2: return STAIR      # which way out of it
 func set_up(g: Gun, pit: int) -> void: g.pit = pit; g.yaw = pit_yaw(pit); g.pos = at(pit_at(g.fort, pit, 5.2), EYE + 0.1)
 
 func _all_round(g: Gun) -> void:
@@ -519,8 +520,10 @@ func _wire() -> void:
 			run = PackedVector2Array()
 		else: run.append(p[c])
 	if run.size() > 1: wire.append(run)
+	_belts()
+func _belts() -> void:
 	for f in forts:                  # a belt round each strongpoint, open where trenches go through
-		run = PackedVector2Array()
+		var run := PackedVector2Array()
 		for a in 42:
 			var q := f.c + Vector2.from_angle(a * TAU / 41.0) * (RING + BELT); var free := true
 			for l: PackedVector2Array in [lines[f.line]] + links: if free and l[0].distance_to(q) < 130.0: for h in range(0, l.size(), 2): if l[h].distance_squared_to(q) < 14.0: free = false; break
@@ -529,11 +532,16 @@ func _wire() -> void:
 				if run.size() > 1: wire.append(run)
 				run = PackedVector2Array()
 
+## Which side of a trench the spoil goes to, for every point of it: towards the enemy.
+func _enemy(_n: int, _h: int) -> Vector2: return Vector2(0, -1)
+## The ground falls away there: nothing to heap earth on.
+func _drop(_k: int, _y: float) -> bool: return false
+
 func _dig() -> void:
 	for q in road:                       # wheels have worn the road bare
 		for j in range(-3, 5): for i in range(-3, 5): var c := Vector2(floorf(q.x) + i, floorf(q.y) + j); var k := int(c.y + 500) * Field.W + clampi(int(c.x + 450), 0, Field.W - 1); land.mask[k] = minf(land.mask[k], -0.5 * smoothstep(3.4, 1.2, c.distance_to(q)))
 	var W := Field.W; var d := PackedFloat32Array(); d.resize(W * Land.DEEP); d.fill(99.0); var base := PackedFloat32Array(); base.resize(W * Land.DEEP); var bed := PackedByteArray(); bed.resize(W * Land.DEEP); var rise := PackedFloat32Array(); rise.resize(W * Land.DEEP); var low := PackedFloat32Array(); low.resize(W * Land.DEEP)
-	dug = lines + links; var broad := PackedFloat32Array(); broad.resize(LINES); for w in wide: broad.append(0.8 if w else 0.0)
+	dug = lines + links; var many := lines.size(); var broad := PackedFloat32Array(); broad.resize(many); for w in wide: broad.append(0.8 if w else 0.0)
 	for y in bays: dug.append(y.path); broad.append(0.0); dug.append(_bar(y)); broad.append(1.0)
 	for f in forts: dug.append(f.ring); broad.append(0.0)
 	for n in dug.size():         # the spoil of a line goes on the enemy's side only: a bank behind it would shelter whoever takes it
@@ -541,15 +549,15 @@ func _dig() -> void:
 		for p in l: bottom.append(land.ground(p.x, p.y) - (1.35 if _deep(p) else 0.0))
 		for k in range(1, l.size()): bottom[k] = minf(bottom[k], bottom[k - 1] + 0.45 * l[k].distance_to(l[k - 1]))
 		for k in range(l.size() - 2, -1, -1): bottom[k] = minf(bottom[k], bottom[k + 1] + 0.45 * l[k].distance_to(l[k + 1]))
-		if n >= LINES and n < LINES + links.size() and link_from[n - LINES] == 4: for k in 10: var h := l.size() - 1 - k; bottom[h] = lerpf(land.ground(l[h].x, l[h].y), bottom[h], k / 10.0)      # a ramp up to the road
+		if n >= many and n < many + links.size() and link_from[n - many] == 4: for k in 10: var h := l.size() - 1 - k; bottom[h] = lerpf(land.ground(l[h].x, l[h].y), bottom[h], k / 10.0)      # a ramp up to the road
 		for h in l.size():
 			var p := l[h]; var y := land.ground(p.x, p.y); var wet := not _deep(p)
-			if wet and n < LINES: dams.append(p)
-			var i0 := int(p.x + 450.0); var j0 := int(p.y + 500.0)
+			if wet and n < many: dams.append(p)
+			var i0 := int(p.x + 450.0); var j0 := int(p.y + 500.0); var to := _enemy(n, h)
 			for j in range(j0 - 6, j0 + 8):
 				for i in range(i0 - 6, i0 + 8):
 					var e := maxf(Vector2(i - 450.0, j - 500.0).distance_to(p) - broad[n], 0.0); var k := j * W + i
-					if e < d[k]: d[k] = e; base[k] = y; low[k] = bottom[h]; bed[k] = int(wet); rise[k] = 0.0 if n >= LINES and h > l.size() - 5 and n < LINES + links.size() and link_from[n - LINES] == 4 else 0.3 if n >= LINES else 0.6 if j - 500.0 < p.y else 0.0
+					if e < d[k] and not _drop(k, y): d[k] = e; base[k] = y; low[k] = bottom[h]; bed[k] = int(wet); rise[k] = 0.0 if n >= many and h > l.size() - 5 and n < many + links.size() and link_from[n - many] == 4 else 0.3 if n >= many else 0.6 if (i - 450.0 - p.x) * to.x + (j - 500.0 - p.y) * to.y > 0.0 else 0.0
 	for k in W * Land.DEEP:
 		if d[k] > 5.0: continue
 		if bed[k]:                 # a chest-high bank across the bed, men behind it
@@ -751,6 +759,7 @@ func columns(men_: Garrison, hz: Horde) -> void:
 		for l in LINES: z.append(z_at(l, x))
 		hz.cols[c * 2] = Vector4(z[0], z[1], z[2], z[3]); hz.cols[c * 2 + 1] = Vector4(z[4], z[h] if h < LINES else z[LINES - 1] + 60.0, 0, 0)
 
+func fill() -> void: pass                    # what the swarm has to know of the ground: Siting
 # names, for the reports
 func where(k: int) -> String: return "Sector %d" % (stretches[k].sec + 1)
 func trench(k: int) -> String: var e := stretches[k]; return "strongpoint %d" % (e.fort + 1) if e.fort >= 0 else ["front", "second", "third", "fourth"][e.stage] + " line"

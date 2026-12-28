@@ -6,5 +6,8 @@ func _ready() -> void: m = get_parent(); until = float(m.arg("until", "180")); a
 func _process(_d: float) -> void:
 	frames += 1; if m.clock < next: return
 	var t := Time.get_ticks_usec(); var s := "WAYS %3d s  alive %6d  through %6d  %.1f ms a frame |" % [int(m.clock), m.horde.alive(), m.horde.leaked(), (t - at) / 1000.0 / frames]; at = t; frames = 0; next += 20.0
-	for k: String in WAYS: s += "  %s %d" % [k, m.count(WAYS[k][0], WAYS[k][1])]
+	for k: String in WAYS: s += "  %s %d" % [k, count(WAYS[k][0], WAYS[k][1])]
 	print(s); if m.clock > until: get_tree().quit()
+func count(a: Vector2, b: Vector2) -> int:
+	var n := 0; for j in range(int((a.y + 500) / 8), int((b.y + 500) / 8)): for i in range(int((a.x + 450) / 8), int((b.x + 450) / 8)): n += m.horde.coarse[Horde.CW * Horde.CH + j * Horde.CW + i]
+	return n

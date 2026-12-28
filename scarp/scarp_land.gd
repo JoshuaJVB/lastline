@@ -5,7 +5,9 @@ class_name ScarpLand extends Land
 const SPUR := Vector2(-183, -300)
 const BREACH := Vector2(7, -130)
 const CANYON := Vector2(300, -140)
-const SHUT: Array[Rect2i] = [Rect2i(-233, -330, 95, 75), Rect2i(252, -120, 130, 80)]      # until the Guard holds them too: nobody gets through the tip of the spur or the canyon
+## The swarm comes up all three openings at once, each part by the one nearest to it. By walking distance alone nearly all of it would take the breach, so a metre through
+## these two costs it more: with that, and the men there who draw it (LURE), the dividing lines on the open ground lie about half way between the openings. Ours: 210 m in all.
+const DEARER: Array[Rect2i] = [Rect2i(-153, -120, 295, 60), Rect2i(-233, -330, 95, 75)]
 const INNER := Vector2(227, 215)       # where the canyon lets go of whoever came through it
 var sky := PackedByteArray()
 var stones := PackedByteArray()
@@ -26,7 +28,7 @@ func settle() -> void:
 	for k in rocks.size() / 3:
 		var s := rocks[k * 3 + 2]; if s < 1.6: continue
 		var p := cell_of(Vector2(rocks[k * 3], rocks[k * 3 + 1])); flags[p.y * GW + p.x] = int(s)
-	for r in SHUT: for z in range(r.position.y, r.end.y, 2): for x in range(r.position.x, r.end.x, 2): var p := cell_of(Vector2(x, z)); flags[p.y * GW + p.x] = 99
+	for r in DEARER: for z in range(r.position.y, r.end.y, 2): for x in range(r.position.x, r.end.x, 2): var p := cell_of(Vector2(x, z)); flags[p.y * GW + p.x] |= 1024
 
 ## What the Guard dug, for the ground's picture; and no loose rock in a trench.
 func dug_by(p: Defence) -> void:

@@ -1,30 +1,27 @@
 class_name Scarp extends Front
-## The cliff wall. The Guard works out its own position there, by the same rules as on the front (Defence), and holds it with the same men (Garrison);
-## it is only told which opening to hold. So far the breach. No Warriors: the ground leads the swarm. Numbers are ours.
+## The cliff wall. Three positions, the breach, the spur and the canyon, each laid out for its own ground by the same planner (tools/siting.py, Siting) and held by the same
+## men as the front (Garrison). They are not joined; where one can see before another they help with fire. No Warriors: the ground leads the swarm. Numbers are ours.
 
-var rise := 2.5                  # so many more bugs a second with every second
-var start := 700.0               # a second, on one opening of 220 m; the front has 1880 on 880 m
+var rise := 4.0                  # so many more bugs a second with every second
+var start := 1200.0              # a second, on three openings of together 380 m; the front has 1880 on 880 m
 var clock: float:
 	get: return fight.clock if fight else 0.0
 var horde: Horde:
 	get: return fight.horde if fight else null
 
 func _new_land() -> Land: return ScarpLand.new()
+func _new_plan() -> Defence: var p := Siting.new(); p.file = "res://scarp/plan.json"; p.only = arg("only", ""); return p
+func _new_strip() -> Strip: return Roll.new(fight)
 func _doors() -> Array: return []
+func _rules(b: Battle) -> void: b.led = false; b.what = "wall"; start = float(arg("inflow", str(start))); rise = float(arg("rise", str(rise))); b.inflow = start; number = int(arg("seed", "1"))
 
-## The breach: from cliff to cliff, 220 m. A quarter of the front's width, so a quarter of what stands there, and more strongpoints.
-func _wants(p: Defence) -> void:
-	p.HALF = 110.0; p.FRONT = Vector2(-72, -34); p.DEEPEST = 140.0      # the front trench half way up the slide, the last line 170 m behind its lip
-	p.GUNS = [6, 5, 4, 1, 0]; p.FORTS = [[2, 1], [Defence.LINES - 1, 2]]; p.SECS = 4; p.TUBES = 4; p.BATTERIES = 1; p.WARD = 2; p.SUPPLY = 2; p.APART = 170.0
-func _rules(b: Battle) -> void: b.led = false; b.what = "breach"; start = float(arg("inflow", str(start))); rise = float(arg("rise", str(rise))); b.inflow = start; number = int(arg("seed", "1"))
-
-func overview() -> void: _look(Vector3(0, 10, -60), 330.0, PI)      # from the enemy's side the wall shows its face
+func overview() -> void: _look(Vector3(40, 10, -60), 560.0, PI)      # from the enemy's side the wall shows its face
 func _look(at: Vector3, far: float, turn: float) -> void: cam.set_tactical(true); cam.focus = at; cam.dist = far; cam.turn = turn
 
 func _battle() -> void:
 	super(); fight.horde.darts.material_override.set_shader_parameter("thin", 80.0)      # m: beyond it their shots shrink with distance, for this camera goes much further out than the front's
-	help.visible = false; var row := HBoxContainer.new(); row.position = Vector2(16, 14); ui.add_child(row); info.position.y += 40.0
-	for to: Array in [["The whole breach", overview], ["The front trench", _look.bind(Vector3(0, 28, -60), 150.0, PI + 0.3)], ["From behind", _look.bind(Vector3(0, 30, -20), 170.0, 0.15)], ["Strongpoints and depots", _look.bind(Vector3(0, 33, 95), 210.0, 0.0)], ["Back to the front", _open.bind("res://scenes/front.tscn")]]:
+	help.visible = false; var row := HBoxContainer.new(); row.position = Vector2(16, 14); ui.add_child(row); info.position.y += 40.0; news.position.y += strip.custom_minimum_size.y - 90.0
+	for to: Array in [["The whole wall", overview], ["The breach", _look.bind(Vector3(0, 28, 20), 330.0, PI)], ["The spur", _look.bind(Vector3(-190, 30, -120), 330.0, PI)], ["The canyon", _look.bind(Vector3(290, 30, 40), 360.0, PI)], ["Where the fighting is worst", func() -> void: _look(fight.hottest(), 130.0, PI)], ["Back to the front", _open.bind("res://scenes/front.tscn")]]:
 		var b := Button.new(); b.text = to[0]; b.focus_mode = Control.FOCUS_NONE; b.add_theme_font_size_override("font_size", 15); b.pressed.connect(to[1]); row.add_child(b)
 
 func _process(_d: float) -> void:

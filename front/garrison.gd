@@ -870,7 +870,7 @@ func step(dt: float) -> void:
 	hz.guns.clear()
 	for g in crewed.size(): var e := plan.guns[g].pos; hz.guns.append(Vector4(e.x, e.y, e.z, crewed[g])); hz.guns.append(Vector4(sin(gun_yaw[g]), -cos(gun_yaw[g]), Defence.ARC, plan.guns[g].yaw))
 	plan.columns(self, hz)
-	for n in plan.forts.size(): var f := plan.forts[n]; hz.forts[n] = Vector4(f.c.x, f.c.y, Defence.RING, inside(n).size())
+	for n in mini(plan.forts.size(), hz.forts.size()): var f := plan.forts[n]; hz.forts[n] = Vector4(f.c.x, f.c.y, Defence.RING, inside(n).size())
 
 func gun_of(i: int) -> int: return posts[post[i]].gun if state[i] == POST and post[i] >= 0 else -1
 ## A blow or shot of one of the big creatures; true if it was his last.

@@ -5,6 +5,7 @@ const CW := 113
 const CH := 180
 const MEN := 1536                    # as in the shader
 const NODES := 16                    # as in the shader
+const GUNS := 200                    # as in the shader
 const BIGS := 48                     # as in the shader
 var n := 260000                      # places, the dead included; below 262144, the shader packs them in 18 bits
 var coarse := PackedInt32Array()     # per 8 m cell: bugs a machine gun could hit; then every bug
@@ -42,6 +43,7 @@ var _set: RID
 var _shader: RID
 var _frame := 0
 var _busy := false
+var _known := false                  # open ground: what every way costs has been worked out
 var _slice := -1                     # which part of the look around is next, -1 = none under way
 const SLICES := 4                   # as in the shader
 const FIGHT_Z := 150.0               # as in the shader
@@ -60,7 +62,7 @@ func _init_gpu(field: Field) -> void:
 	_shader = _rd.shader_create_from_spirv((load("res://shaders/horde.glsl") as RDShaderFile).get_spirv()); _pipe = _rd.compute_pipeline_create(_shader)
 	var c := Field.GW * Land.ROWS
 	_buf = [_mk(n * 64), RenderingServer.multimesh_get_buffer_rd_rid(multimesh.get_rid()), _mk(c * 4), _mk(c * 4), _mk(c * 4, field.flags.to_byte_array()),
-		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 20), _mk(41472), _mk(OUT), RenderingServer.multimesh_get_buffer_rd_rid(darts.multimesh.get_rid())]
+		_mk(CW * CH * 8), _mk(field.height.size() * 4, field.height.to_byte_array()), _mk(c * 20), _mk(41472 + (GUNS - 96) * 32), _mk(OUT), RenderingServer.multimesh_get_buffer_rd_rid(darts.multimesh.get_rid())]
 	var us: Array[RDUniform] = []
 	for i in _buf.size():
 		var u := RDUniform.new(); u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER; u.binding = i; u.add_id(_buf[i]); us.append(u)
@@ -76,7 +78,7 @@ func step(dt: float) -> void:
 	var a := PackedVector4Array([Vector4(spawn_p, gants, aims, wide), Vector4(guns.size() / 2, men.size(), nr, nb)])
 	var pad := func(src: PackedVector4Array, size_: int) -> void: var b := src.slice(0, size_); b.resize(size_); a.append_array(b)
 	pad.call(PackedVector4Array(blasts), 32); pad.call(nodes, NODES); for k in NODES / 4: a.append(Vector4(going[k * 4], going[k * 4 + 1], going[k * 4 + 2], going[k * 4 + 3]))
-	pad.call(guns, 192); pad.call(men, MEN); pad.call(rays, 512); pad.call(cols, 226); pad.call(forts, 8); pad.call(want, NODES); pad.call(bigs, BIGS)
+	pad.call(guns, GUNS * 2); pad.call(men, MEN); pad.call(rays, 512); pad.call(cols, 226); pad.call(forts, 8); pad.call(want, NODES); pad.call(bigs, BIGS)
 	var sent := shots.slice(0, nr); shots = shots.slice(nr); rays = rays.slice(nr * 2); blasts.clear()
 	RenderingServer.call_on_render_thread(_step_gpu.bind(dt, a.to_byte_array(), sent, guns_changed)); guns_changed = false
 
@@ -88,7 +90,8 @@ func _step_gpu(dt: float, data: PackedByteArray, sent: Array, look: bool) -> voi
 	elif _slice >= 0: p.append([8, band, _slice]); _slice += 1; done = _slice == SLICES
 	if done: _slice = -1
 	p += [[0, c], [1, n]]
-	if wide < 0.0 and first and _frame == 1:
+	if wide < 0.0 and first and not _known:
+		_known = true
 		for i in 1600: p.append([2, band])      # every way has to be known before the first step
 		p.append([14, c])
 	if wide < 0.0 and men.size(): p.append([13, MEN])

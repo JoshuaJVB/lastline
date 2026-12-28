@@ -62,7 +62,7 @@ func setup(l: Land, p: Defence, seed_: int) -> void:
 	land = l; plan = p; rng.seed = seed_
 	land.nav.region = Rect2i(0, 0, Field.GW, Land.ROWS); land.nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS; land.nav.update()
 	for k in land.flags.size(): land.flags[k] = land.wood[k]
-	land.settle(); horde = Horde.new(); horde.wide = 0.0 if led else -1.0; horde.gants = gants; horde.aims = aims; add_child(horde); horde.setup(land); _mats.append(horde.darts.material_override); horde.on_shots = _landed; horde._frame = seed_ * 100003 % 1000000007
+	land.settle(); plan.fill(); horde = Horde.new(); horde.wide = 0.0 if led else -1.0; horde.gants = gants; horde.aims = aims; add_child(horde); horde.setup(land); _mats.append(horde.darts.material_override); horde.on_shots = _landed; horde._frame = seed_ * 100003 % 1000000007
 	(horde.material_override as ShaderMaterial).set_shader_parameter("tint", 0.0)
 	horde.prefill = inflow * 20.0 / horde.n
 	_men = _multi(Shapes.guard(), Garrison.MAX, "res://shaders/guard.gdshader"); _dead = _multi(Shapes.guard(), 1200, "res://shaders/guard.gdshader")
