@@ -15,7 +15,7 @@ layout(set=0,binding=5,std430) buffer Coarse { uint coarse[]; };
 layout(set=0,binding=6,std430) buffer Height { float hgt[]; };
 layout(set=0,binding=7,std430) buffer Vis { uint vis[]; };       // per 2 m cell: how many guns can hit a bug standing there (+ bit 30 men see it, bit 31 edge); then which guns: 0-31, 32-63, 64-95; then how many guns can hit a creature as tall as a Warrior, +100 if riflemen can
 layout(set=0,binding=8,std430) buffer In {
-	vec4 cfg;            // spawn chance, share of termagants, chance that a shot of theirs hits a man in a trench at 40 m, 0 the whole front / half the width of the test field (trial/)
+	vec4 cfg;            // spawn chance, share of termagants, chance that a shot of theirs hits a man in a trench at 40 m, 0 the whole front / half the width of the test field (trial/) / below 0: open ground with nobody on it (scarp/), the land alone decides where they go
 	vec4 cfg2;           // guns, men, rays, blasts
 	vec4 blast[32];      // xyz, radius
 	vec4 node[16];       // the broods of the hive: x,z,radius,alive
@@ -62,6 +62,12 @@ const float CHARGE=0.6;          // share of the others in that charge
 const uint DARTS=4096u; const float DART=80.0;   // drawn at once; m/s
 const float BLOW=0.9;            // s to wind up a blow
 
+// Open ground (scarp/). All ours.
+const float CLIMBERS=0.03;       // share of them that go straight up whatever is in front of them
+const float STEEP=0.75, SLOPE=4.0, SHEER=1.6, WALLS=60.0;   // rise per metre a bug takes in its stride, and what each further unit of it adds to the cost of a metre; the same again where it becomes a wall
+const float CLIMB=3.0;           // m/s upwards on rock
+const float ELBOW=9.0;           // m: they do not all aim for the same blade of grass
+bool open_(){ return cfg.w<0.0; }
 float wide(){ return cfg.w>0.0?cfg.w:NEXT; }
 float edge_(){ return cfg.w>0.0?cfg.w+2.0:EDGE; }
 float stout(float tall){ return tall>3.7?1.7:BIG_WIDE; }      // a carnifex
@@ -148,6 +154,15 @@ void main(){
 		if(s==1.0){ atomicAdd(fine[ci(cell(a[i].p.xz))],1u); if(vis[ci(cell(a[i].p.xz))]!=0u) atomicAdd(coarse[cci(a[i].p.xz)],1u); atomicAdd(coarse[CW*CH+cci(a[i].p.xz)],1u); atomicAdd(alive,1u); if(a[i].m.y>0.5) atomicAdd(gants,1u); }
 		else if(s==0.0) atomicAdd(ready,1u); else atomicAdd(corpses,1u); return;
 	}
+	if(open_()&&(pc.mode==2u||pc.mode==8u)){      // the cost of every way to the far edge, over the whole depth
+		if(i>=uint(GW*GH)) return; ivec2 c=ivec2(int(i)%GW,int(i)/GW); vec2 w=ORG+(vec2(c)+0.5)*2.0; uint o=i+uint(4*GW*GH);
+		if(pc.mode==8u){ if(uint(c.y)%SLICES!=uint(pc.line)) return; for(int s=0;s<4;s++) vis[i+uint(s*GW*GH)]=0u;
+			float up=max(max(length(vec2(height(w+vec2(1,0))-height(w-vec2(1,0)),height(w+vec2(0,1))-height(w-vec2(0,1))))*0.5,abs(height(w+vec2(1,1))-height(w-vec2(1,1)))*0.354),abs(height(w+vec2(1,-1))-height(w-vec2(1,-1)))*0.354);
+			vis[o]=floatBitsToUint(1.0+up*0.5+SLOPE*max(up-STEEP,0.0)+WALLS*max(up-SHEER,0.0)+1.5*float(flags[i])+max(abs(w.x)-425.0,0.0)*0.5); if(pc.time<0.5) phi[i]=1e5; return; }
+		if(w.y>END_Z-5.0){ phi[i]=0.0; return; } float cost=uintBitsToFloat(vis[o])+max(float(fine[i])-3.0,0.0)*0.22, b=1e5;
+		for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; ivec2 q=c+ivec2(x,y); if(q.x<0||q.y<0||q.x>=GW||q.y>=GH) continue; b=min(b,phi[ci(q)]+2.0*cost*((x!=0&&y!=0)?1.414:1.0)); }
+		phi[i]=b; return;
+	}
 	if(pc.mode==2u||pc.mode==8u){
 		if(i>=uint(GW*GH)) return; ivec2 c=ivec2(int(i)%GW,int(i)/GW); vec2 w=ORG+(vec2(c)+0.5)*2.0;
 		if(pc.mode==8u&&uint(c.y)%SLICES!=uint(pc.line)) return;
@@ -222,7 +237,7 @@ void main(){
 	if(pc.mode==4u){
 		if(i<DARTS){ for(uint k=0u;k<16u;k++) dart[i*16u+k]=0.0; dart[i*16u+12u]=-100.0; dart[i*16u+13u]=1.0; }
 		g.m=vec4(rnd(),0.0,0.0,rnd()*6.28); g.v=vec4(0); g.h=vec4(-1,0,0,1);  g.p=vec4(0,-100,0,0);
-		if(rnd()<pc.prefill) spawn(g,mix(SPAWN_Z,SPAWN_Z+70.0,rnd())); a[i]=g; hide(i); return;
+		if(rnd()<pc.prefill) spawn(g,mix(SPAWN_Z,open_()?-220.0:SPAWN_Z+70.0,rnd())); a[i]=g; hide(i); return;
 	}
 	if(pc.mode==5u){ if(g.p.w!=1.0) return; float t; for(int r=0;r<int(cfg2.z);r++) if(struck(r,g,0.0,t)) atomicMin(best[r],uint(t*100.0)); return; }
 	if(pc.mode==9u){ // who can be shot at, by whom
@@ -280,6 +295,15 @@ void main(){
 			g.h.zw=normalize(mix(g.h.zw,vec2(dir.x*0.5,max(dir.y,0.3)),1.0-exp(-1.5*dt)));
 		} else if(g.h.y>0.0){
 			g.h.y-=dt; atomicAdd(shock,1u); state=-2.0; float e=g.m.x*6.28318+pc.time*(g.m.x-0.5)*9.0; dir=vec2(cos(e),sin(e)); pace=0.1+0.45*step(0.4,fract(pc.time*0.8+g.m.x*31.0));
+		} else if(open_()){ // downhill on the map of costs, each a little to its own side; or straight up the wall
+			if(fract(g.m.x*313.7)<CLIMBERS&&p.y<60.0) dir=normalize(vec2(g.h.z,1.0));
+			else {
+				float an=fract(g.m.x*71.3)*6.28319; vec2 e=vec2(cos(an),sin(an))*ELBOW*sqrt(fract(g.m.x*37.7)); if(uintBitsToFloat(vis[ci(cell(p+e))+4*GW*GH])>3.0||uintBitsToFloat(vis[ci(cell(p+e*0.5))+4*GW*GH])>3.0) e*=0.12;
+				ivec2 jc=cell(p+e+(vec2(rnd(),rnd())-0.5)*2.0); float h0=phi[ci(jc)]; dir=g.h.zw*1e-4;
+				for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; ivec2 o=jc+ivec2(x,y); if(o.x<0||o.y<0||o.x>=GW||o.y>=GH) continue; float d=(h0-phi[ci(o)])/((x!=0&&y!=0)?1.414:1.0); if(d>0.0) dir+=normalize(vec2(x,y))*d*d; }
+				dir=normalize(dir); g.h.zw=normalize(mix(g.h.zw,dir,1.0-exp(-4.0*dt))+vec2(1e-5,0)); dir=g.h.zw;
+			}
+			room=3.0; float rise=height(p+dir)-height(p); pace=rise>0.0?min(1.0/(1.0+0.5*rise),CLIMB/(6.0*max(rise,0.05))):min(1.0,CLIMB*2.5/(6.0*max(-rise,0.05)));
 		} else { // on its own: straight on, no steering towards others: that pulled them into single files
 			if(p.x*g.h.z>0.0&&abs(p.x)>edge_()-6.0) g.h.z=-g.h.z; g.h.w=max(g.h.w,0.35);
 			dir=g.h.zw;
@@ -302,7 +326,7 @@ void main(){
 		np.x=clamp(np.x,-edge_()-4.0,edge_()+4.0);
 		if(state==-1.0&&near==0.0&&!seen&&tight&&vis[ci(cell(np))]!=0u&&phi[ci(cell(np))]>phi[k]){ if(vis[ci(cell(vec2(np.x,p.y)))]==0u) np.y=p.y; else if(vis[ci(cell(vec2(p.x,np.y)))]==0u) np.x=p.x; else np=p; }   // keeps its head down: not jostled out of cover
 		if(strike){ vec2 e=man[prey].xz-p; g.m.z=atan(e.x,e.y); g.v.y+=dt; if(g.v.y>BLOW){ g.v.y=0.0; atomicAdd(blows[prey],1u); } } else if(gant&&g.v.y<0.0&&!stand) g.v.y=min(g.v.y+dt,0.0); else if(!stand) g.v.y=g.m.x*0.5*BLOW;
-		float pile=tight||near>0.0?0.0:clamp((here-9.0)*0.16,0.0,3.0)*fract(g.m.x*131.7);   // in cover nobody climbs on the others
+		float pile=tight||near>0.0?0.0:clamp((here-9.0)*(open_()?0.09:0.16),0.0,3.0)*fract(g.m.x*131.7);   // in cover nobody climbs on the others
 		 g.p.y=mix(g.p.y,height(np)+pile,1.0-exp(-10.0*dt)); g.p.xz=np;
 		float yaw=atan(g.v.x,g.v.z), dy=mod(yaw-g.m.z+9.42478,6.28319)-3.14159; if(length(g.v.xz)>0.6&&!strike) g.m.z+=dy*(1.0-exp(-7.0*dt));
 		g.m.w+=dt*length(g.v.xz)*1.9/sc; bool dead=false; vec3 kick=vec3(0);
@@ -310,7 +334,8 @@ void main(){
 		if(dead){ g.p.w=2.0; g.v=vec4(kick,0); atomicAdd(killed,1u); atomicAdd(why[2+(g.h.x>=0.0?4:0)],1u); }
 		else if(np.y>END_Z){ g.p.w=0.0; a[i]=g; hide(i); return; }
 		else if(np.y>FIGHT_Z&&p.y<=FIGHT_Z) atomicAdd(leaked,1u);
-		put(i,g.p.xyz,roty(g.m.z)*mat3(sc,0,0,0,sc,0,0,0,sc),vec4(g.m.w,g.m.x,stand?clamp(g.v.y,0.0,2.0):strike?g.v.y/BLOW:gant?min(state,-1.0):state,gant?2.0:0.0));      // a termagant on the move is below 0 here, led or not: 0 and up means it aims
+		mat3 lean=mat3(1); if(open_()){ vec3 u=normalize(vec3(height(np-vec2(0.7,0))-height(np+vec2(0.7,0)),1.4,height(np-vec2(0,0.7))-height(np+vec2(0,0.7)))); u=normalize(mix(vec3(0,1,0),u,0.85)); vec3 x=normalize(cross(u,vec3(0,0,1))); lean=mat3(x,u,cross(x,u)); }      // on a slope it lies along it
+		put(i,g.p.xyz,lean*roty(g.m.z)*mat3(sc,0,0,0,sc,0,0,0,sc),vec4(g.m.w,g.m.x,stand?clamp(g.v.y,0.0,2.0):strike?g.v.y/BLOW:gant?min(state,-1.0):state,gant?2.0:0.0));      // a termagant on the move is below 0 here, led or not: 0 and up means it aims
 	} else {
 		g.v.w+=dt; float gy=height(g.p.xz);
 		if(g.p.w==2.0){ g.v.y-=18.0*dt; g.p.xyz+=g.v.xyz*dt; if(g.p.y<gy+0.15&&g.v.y<0.0){ g.p.y=gy+0.15; g.p.w=3.0; g.v.w=0.0; } }

@@ -22,7 +22,10 @@ func _ready() -> void:
 	Main.sky(self, arg("shadows", "1") == "1")
 	ui = CanvasLayer.new(); add_child(ui)
 	info = _label(Control.PRESET_TOP_LEFT, Vector2(16, 12)); help = _label(Control.PRESET_BOTTOM_LEFT, Vector2(16, -136)); info.text = "The Guard is choosing its ground..."
-	var go := Button.new(); go.text = "Test field: carnifexes against a lascannon"; go.focus_mode = Control.FOCUS_NONE; go.add_theme_font_size_override("font_size", 16); go.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT); go.grow_horizontal = Control.GROW_DIRECTION_BEGIN; go.grow_vertical = Control.GROW_DIRECTION_BEGIN; go.offset_left = -18; go.offset_top = -150; go.offset_right = -18; go.offset_bottom = -150; go.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://scenes/trial.tscn")); ui.add_child(go)
+	var up := -150.0
+	for to: Array in [["Test field: carnifexes against a lascannon", "res://scenes/trial.tscn"], ["New ground: the cliff wall", "res://scenes/scarp.tscn"]]:
+		var go := Button.new(); go.text = to[0]; go.focus_mode = Control.FOCUS_NONE; go.add_theme_font_size_override("font_size", 16); go.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT); go.grow_horizontal = Control.GROW_DIRECTION_BEGIN; go.grow_vertical = Control.GROW_DIRECTION_BEGIN; go.offset_left = -18; go.offset_right = -18; go.offset_top = up; go.offset_bottom = up; up -= 42.0
+		go.pressed.connect(_open.bind(to[1])); ui.add_child(go)
 	cam = FlyCam.new(); cam.ground = func(_x: float, _z: float) -> float: return 0.0
 	cam.trench_z = func(_x: float) -> float: return 0.0
 	add_child(cam); cam.make_current(); cam.set_process(false)
@@ -38,6 +41,7 @@ func _ready() -> void:
 
 func overview() -> void: cam.set_tactical(true); cam.focus = Vector3(0, 0, -200); cam.dist = 500.0; cam.turn = 0.0      # all of the front, and the ground the swarm gathers on
 
+func _open(scene: String) -> void: get_tree().change_scene_to_file(scene)
 func _label(p: int, o: Vector2) -> Label:
 	var l := Label.new(); l.set_anchors_preset(p); l.position += o; l.add_theme_font_size_override("font_size", 17); l.add_theme_color_override("font_outline_color", Color.BLACK); l.add_theme_constant_override("outline_size", 5); ui.add_child(l); return l
 

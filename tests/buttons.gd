@@ -1,5 +1,5 @@
 extends Node
-## Clicks through the screen the way a person does: the front, its button, the test field, a place for the lascannon, back to the front.
+## Clicks through the screen the way a person does: the front, its button, the test field, a place for the lascannon, back to the front, the cliff wall, one of its views, back again.
 func _find(what: String) -> Button:
 	for b in get_tree().root.find_children("*", "Button", true, false): if (b as Button).text.contains(what) and b.is_visible_in_tree(): return b
 	return null
@@ -16,4 +16,5 @@ func _ready() -> void:
 func go() -> void:
 	await _wait(3.0); _shot("front"); await _click("Test field"); await _wait(6.0); _shot("trial"); print("AT ", get_tree().current_scene.name, " ", Trial.las_at)
 	await _click("Far back"); await _wait(5.0); print("AT ", get_tree().current_scene.name, " ", Trial.las_at); await _click("Tell me what"); await _wait(12.0); _shot("told"); await _click("By nobody"); await _wait(3.0); print("LED ", Trial.led)
-	await _click("Back to the front"); await _wait(6.0); print("AT ", get_tree().current_scene.name); get_tree().quit()
+	await _click("Back to the front"); await _wait(6.0); print("AT ", get_tree().current_scene.name)
+	await _click("New ground"); await _wait(12.0); _shot("scarp"); print("AT ", get_tree().current_scene.name, " bugs ", get_tree().current_scene.horde.alive()); await _click("The spur"); await _wait(2.0); _shot("spur"); await _click("Back to the front"); await _wait(6.0); print("AT ", get_tree().current_scene.name); get_tree().quit()
